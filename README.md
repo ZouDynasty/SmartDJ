@@ -17,7 +17,8 @@ Local DJ set builder. It serves your Rekordbox library from SQLite, streams the 
 - Two slots that just hold tracks. Drop a track on either one.
 - Click a track to select it, then press **Backspace** (or click its **×**) to remove it. The other slot stays where it is.
 - Shows the BPM, key, and energy change from the left track to the right one.
-- **Shortest mixing path** adds the route between the two to the set (up to 10 hops), staying within any selected genres.
+- A verdict between the two players (**Great match**, **Doable**, **Risky mix**) says in plain words whether the transition works, with the reason and the BPM, key and energy change underneath.
+- **Shortest mixing path** adds the tracks that bridge the two to the set, staying within any selected genres.
 
 **Set queue** (right)
 

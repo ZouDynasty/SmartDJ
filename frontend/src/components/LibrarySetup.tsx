@@ -70,7 +70,7 @@ function PathField({
   return (
     <label className="flex flex-col gap-1">
       <span className="text-xs font-semibold text-ink">{label}</span>
-      <span className="text-[11px] leading-snug text-ink-muted">{hint}</span>
+      <span className="text-xs leading-snug text-ink-muted">{hint}</span>
       <span className="mt-0.5 flex gap-2">
         <input
           value={value}

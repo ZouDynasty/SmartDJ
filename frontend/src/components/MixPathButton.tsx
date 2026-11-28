@@ -13,7 +13,7 @@ export function MixPathButton({ compact = false }: { compact?: boolean }) {
   const [status, setStatus] = useState<
     | { kind: 'idle' }
     | { kind: 'loading' }
-    | { kind: 'ready'; hops: number; start: string; goal: string }
+    | { kind: 'ready'; added: number; start: string; goal: string }
     | { kind: 'empty'; genres: string[] }
     | { kind: 'error'; message: string }
   >({ kind: 'idle' })
@@ -42,7 +42,8 @@ export function MixPathButton({ compact = false }: { compact?: boolean }) {
         insertMixPath(path.tracks)
         setStatus({
           kind: 'ready',
-          hops: path.hops,
+          // `hops` counts transitions; the tracks in between are one fewer.
+          added: Math.max(path.hops - 1, 0),
           start: trackTitle(path.tracks[0]),
           goal: trackTitle(path.tracks[path.tracks.length - 1]),
         })
@@ -96,7 +97,7 @@ export function MixPathButton({ compact = false }: { compact?: boolean }) {
       </button>
       {status.kind === 'idle' && !compact && (
         <p
-          className="max-w-72 text-right text-[11px] text-ink-faint"
+          className="max-w-72 text-right text-xs text-ink-faint"
         >
           {genreFilters.length > 0
             ? `Through ${genreFilters.join(', ')} only`
@@ -106,24 +107,27 @@ export function MixPathButton({ compact = false }: { compact?: boolean }) {
       {status.kind === 'ready' && (
         <p
           className={cn(
-            'max-w-72 truncate text-[11px] text-ink-muted',
+            'max-w-72 text-xs text-ink-muted',
             compact ? 'text-center' : 'text-right',
           )}
         >
-          {status.hops}-hop path · {status.start} → {status.goal}
+          {status.added === 0
+            ? `${status.start} → ${status.goal} already mix directly`
+            : `Added ${status.added} ${status.added === 1 ? 'track' : 'tracks'} between ${status.start} and ${status.goal}`}
         </p>
       )}
       {status.kind === 'empty' && (
-        <p className="max-w-72 text-center text-[11px] text-danger">
-          No mixable path within 10 hops
+        <p className="max-w-72 text-center text-xs text-danger">
+          Couldn&apos;t find a smooth route between these tracks
           {status.genres.length > 0
             ? ` through ${status.genres.join(', ')}`
             : ''}
-          .
+          . Try a different pair
+          {status.genres.length > 0 ? ' or clear the genre filters' : ''}.
         </p>
       )}
       {status.kind === 'error' && (
-        <p className="max-w-72 text-center text-[11px] text-danger">
+        <p className="max-w-72 text-center text-xs text-danger">
           {status.message}
         </p>
       )}

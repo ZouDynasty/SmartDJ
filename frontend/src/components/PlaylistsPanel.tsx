@@ -66,7 +66,7 @@ function PlaylistRow({
       <li className="border-b border-theme-line/60 bg-danger-soft last:border-b-0">
         <div className="flex flex-col gap-1.5 px-2 py-1.5">
           <p className="text-xs font-medium text-ink">Delete {playlist.name}?</p>
-          <p className="text-[10px] text-ink-muted">
+          <p className="text-xs text-ink-muted">
             Are you sure? This cannot be undone.
           </p>
           <div className="flex items-center justify-end gap-1.5">
@@ -143,7 +143,7 @@ function PlaylistRow({
             <p className="truncate text-xs font-medium text-ink">
               {playlist.name}
             </p>
-            <p className="font-mono text-[10px] text-ink-faint">
+            <p className="font-mono text-xs text-ink-faint">
               {playlist.track_ids.length} tracks
             </p>
           </button>
@@ -195,7 +195,7 @@ function PlaylistRow({
       {expanded && (
         <ol className="border-t border-theme-line/60 bg-theme-raised/50">
           {playlist.track_ids.length === 0 ? (
-            <li className="px-3 py-2 text-[11px] text-ink-muted">
+            <li className="px-3 py-2 text-xs text-ink-muted">
               Empty. Drag tracks from the library onto this playlist.
             </li>
           ) : (
@@ -215,14 +215,14 @@ function PlaylistRow({
                   >
                     <p
                       className={cn(
-                        'truncate text-[11px] leading-tight',
+                        'truncate text-xs leading-tight',
                         track ? 'text-ink' : 'italic text-ink-faint',
                       )}
                     >
                       {track ? trackTitle(track) : `Missing track #${trackId}`}
                     </p>
                     {track && (
-                      <p className="truncate text-[10px] leading-tight text-ink-muted">
+                      <p className="truncate text-xs leading-tight text-ink-muted">
                         {trackArtist(track)}
                       </p>
                     )}

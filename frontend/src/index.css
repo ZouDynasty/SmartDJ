@@ -18,6 +18,14 @@
 @theme {
   --font-sans: "Helvetica Neue", Helvetica, Arial, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  /*
+   * The root font is 14px, so Tailwind's defaults came out at 10.5px (xs) and
+   * 12.25px (sm). Pin the small sizes so nothing readable drops under 12px.
+   */
+  --text-xs: 12px;
+  --text-xs--line-height: 1.4;
+  --text-sm: 13px;
+  --text-sm--line-height: 1.45;
   --color-canvas: rgb(255 255 255 / 0.22);
   --color-panel: rgb(255 255 255 / 0.62);
   /* Opaque stand-in for panel, for the Add column pinned over scrolling cells. */
@@ -43,6 +51,14 @@
   --color-danger: #c4234f;
   --color-danger-soft: rgb(244 166 198 / 0.28);
   --color-scrim: rgb(35 38 43 / 0.4);
+  /*
+   * Transition verdicts: good / caution / danger. Always paired with an icon
+   * and a word, never color alone.
+   */
+  --color-good: #1c7a4d;
+  --color-good-soft: rgb(28 122 77 / 0.13);
+  --color-caution: #96590a;
+  --color-caution-soft: rgb(176 108 12 / 0.14);
   --color-lagoon-50: #eaf2fa;
   --color-lagoon-100: #d7e6f4;
   --color-lagoon-200: #b4cde4;
@@ -105,6 +121,10 @@
   --color-danger: #ff8099;
   --color-danger-soft: rgb(255 128 153 / 0.16);
   --color-scrim: rgb(0 0 0 / 0.6);
+  --color-good: #7fd6a8;
+  --color-good-soft: rgb(127 214 168 / 0.15);
+  --color-caution: #f2c27b;
+  --color-caution-soft: rgb(242 194 123 / 0.15);
   --color-lagoon-50: #1f2d3d;
   --color-lagoon-100: #263a50;
   --color-lagoon-200: #3d5a7a;

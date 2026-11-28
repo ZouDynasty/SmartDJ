@@ -66,6 +66,10 @@ export interface CamelotRelation {
   label: string
   /** True for the moves that stay harmonically safe on the wheel. */
   compatible: boolean
+  /** Distance around the wheel, 0-6. */
+  steps: number
+  /** True when one key is major and the other minor. */
+  modeFlip: boolean
 }
 
 /** How two Camelot keys relate on the wheel, for transition readouts. */
@@ -80,19 +84,21 @@ export function camelotRelation(
   const raw = Math.abs(a.number - b.number)
   const steps = Math.min(raw, 12 - raw)
 
-  if (a.number === b.number && a.mode === b.mode) {
-    return { label: 'Same key', compatible: true }
+  const modeFlip = a.mode !== b.mode
+
+  if (a.number === b.number && !modeFlip) {
+    return { label: 'Same key', compatible: true, steps, modeFlip }
   }
   if (a.number === b.number) {
-    return { label: 'Relative major/minor', compatible: true }
+    return { label: 'Relative major/minor', compatible: true, steps, modeFlip }
   }
-  if (a.mode === b.mode && steps === 1) {
-    return { label: 'Adjacent on wheel', compatible: true }
+  if (!modeFlip && steps === 1) {
+    return { label: 'Adjacent on wheel', compatible: true, steps, modeFlip }
   }
-  if (a.mode === b.mode) {
-    return { label: `${steps} steps apart`, compatible: false }
+  if (!modeFlip) {
+    return { label: `${steps} steps apart`, compatible: false, steps, modeFlip }
   }
-  return { label: `${steps} steps + mode flip`, compatible: false }
+  return { label: `${steps} steps + mode flip`, compatible: false, steps, modeFlip }
 }
 
 /** Mix window used by the catalog filter and the candidate retriever. */
@@ -116,6 +122,135 @@ export function isMixCompatible(from: Track, to: Track): boolean {
   const relation = camelotRelation(trackKey(from), trackKey(to))
   if (relation === null || !relation.compatible) return false
   return bpmCompatible(trackBpm(from), trackBpm(to))
+}
+
+export type CheckStatus = 'good' | 'ok' | 'poor' | 'unknown'
+
+/** One factor of a transition, judged in plain words. */
+export interface TransitionCheck {
+  status: CheckStatus
+  text: string
+}
+
+export type TransitionLevel = 'great' | 'okay' | 'risky' | 'unknown'
+
+/** How well one track mixes into the next, for beginners: a verdict and why. */
+export interface TransitionAssessment {
+  level: TransitionLevel
+  /** Short verdict, e.g. "Great match". */
+  label: string
+  /** One line naming what is good or what to watch. */
+  reason: string
+  bpm: TransitionCheck
+  key: TransitionCheck
+  energy: TransitionCheck
+  /** Signed BPM change, when both tracks have one. */
+  bpmDelta: number | null
+  /** Signed energy change on the 0-10 scale, when both tracks have one. */
+  energyDelta: number | null
+}
+
+/** Within this tempo gap a blend sounds tight; up to 10% it is still mixable. */
+const BPM_TIGHT = 0.03
+
+function assessBpm(from: number | null, to: number | null): TransitionCheck {
+  if (from === null || to === null) {
+    return { status: 'unknown', text: 'Tempo unknown' }
+  }
+  const direct = Math.abs(from - to) / from
+  const doubled = Math.abs(from - 2 * to) / from
+  const halved = Math.abs(from - 0.5 * to) / from
+  const gap = Math.min(direct, doubled, halved)
+  const shifted = gap < direct
+  const percent = Math.round(gap * 100)
+
+  if (gap <= BPM_TIGHT) {
+    return {
+      status: 'good',
+      text: shifted ? 'Tempos line up (half/double time)' : 'Tempos match',
+    }
+  }
+  if (gap <= COMPATIBLE_BPM_TOLERANCE) {
+    return { status: 'ok', text: `Tempos ${percent}% apart` }
+  }
+  return { status: 'poor', text: `Tempos ${percent}% apart, too far to blend` }
+}
+
+function assessKey(from: string | null, to: string | null): TransitionCheck {
+  const relation = camelotRelation(from, to)
+  if (relation === null) return { status: 'unknown', text: 'Key unknown' }
+  if (relation.label === 'Same key') return { status: 'good', text: 'Same key' }
+  if (relation.compatible) return { status: 'good', text: 'Keys blend well' }
+  if (!relation.modeFlip && relation.steps === 2) {
+    return { status: 'ok', text: 'Keys 2 steps apart, a noticeable shift' }
+  }
+  return { status: 'poor', text: 'Keys clash' }
+}
+
+function assessEnergy(delta: number | null): TransitionCheck {
+  if (delta === null) return { status: 'unknown', text: 'Energy unknown' }
+  const size = Math.abs(delta)
+  if (size <= 2) return { status: 'good', text: 'Energy stays steady' }
+  if (size <= 3.5) {
+    return { status: 'ok', text: delta > 0 ? 'Energy rises a bit' : 'Energy dips a bit' }
+  }
+  return { status: 'poor', text: delta > 0 ? 'Big energy jump up' : 'Big energy drop' }
+}
+
+/**
+ * Judge a transition from `from` into `to` on tempo, key and energy. Tempo and
+ * key decide the verdict, since a clash there is audible; a big energy swing
+ * only downgrades a good mix to "Doable".
+ */
+export function assessTransition(from: Track, to: Track): TransitionAssessment {
+  const fromBpm = trackBpm(from)
+  const toBpm = trackBpm(to)
+  const fromEnergy = trackEnergy(from)
+  const toEnergy = trackEnergy(to)
+  const energyDelta =
+    fromEnergy !== null && toEnergy !== null ? toEnergy - fromEnergy : null
+
+  const bpm = assessBpm(fromBpm, toBpm)
+  const key = assessKey(trackKey(from), trackKey(to))
+  const energy = assessEnergy(energyDelta)
+  const bpmDelta = fromBpm !== null && toBpm !== null ? toBpm - fromBpm : null
+
+  const checks = [bpm, key, energy]
+  const mainChecks = [bpm, key]
+  let level: TransitionLevel
+  if (bpm.status === 'unknown' && key.status === 'unknown') level = 'unknown'
+  else if (mainChecks.some((check) => check.status === 'poor')) level = 'risky'
+  else if (
+    checks.some((check) => check.status === 'ok' || check.status === 'poor') ||
+    mainChecks.some((check) => check.status === 'unknown')
+  ) {
+    level = 'okay'
+  } else level = 'great'
+
+  const labels: Record<TransitionLevel, string> = {
+    great: 'Great match',
+    okay: 'Doable',
+    risky: 'Risky mix',
+    unknown: 'Can\u2019t tell',
+  }
+
+  // Name what is wrong when something is; otherwise say why it works.
+  const flagged = checks.filter(
+    (check) => check.status === 'ok' || check.status === 'poor',
+  )
+  const missing = mainChecks.filter((check) => check.status === 'unknown')
+  const reasonChecks =
+    level === 'great'
+      ? mainChecks
+      : level === 'unknown'
+        ? []
+        : [...flagged, ...missing]
+  const reason =
+    level === 'unknown'
+      ? 'Needs a BPM or key on both tracks to judge'
+      : reasonChecks.map((check) => check.text).join(' · ')
+
+  return { level, label: labels[level], reason, bpm, key, energy, bpmDelta, energyDelta }
 }
 
 export function trackTitle(track: Track): string {

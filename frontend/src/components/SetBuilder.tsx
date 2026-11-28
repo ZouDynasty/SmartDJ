@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { DragEvent } from 'react'
 import {
   DndContext,
   KeyboardSensor,
@@ -19,18 +20,21 @@ import {
   ChevronsLeft,
   ChevronsRight,
   FolderOpen,
+  GripVertical,
   ListMusic,
   Pause,
   Play,
   Save,
   Trash2,
+  TriangleAlert,
   X,
 } from 'lucide-react'
 import { PlaylistsPanel } from '@/components/PlaylistsPanel'
-import { useTrackDrop } from '@/lib/dragTrack'
+import { VerdictStrip } from '@/components/TransitionVerdict'
+import { isTrackDrag, useTrackDrop } from '@/lib/dragTrack'
 import { cn } from '@/lib/utils'
-import { buildSetPoints, formatDuration } from '@/lib/setMath'
-import type { SetPoint } from '@/lib/setMath'
+import { assessTransition, buildSetPoints, formatDuration } from '@/lib/setMath'
+import type { SetPoint, TransitionAssessment } from '@/lib/setMath'
 import { useSetStore } from '@/store/useSetStore'
 
 interface SetCardProps {
@@ -40,6 +44,8 @@ interface SetCardProps {
   onRemove: (instanceId: string) => void
   onHover: (instanceId: string | null) => void
   onPlay: (instanceId: string) => void
+  /** How well the previous track mixes into this one; null for the first card. */
+  transition: TransitionAssessment | null
 }
 
 /** Keys are always graphite; minor (A) is bolder than major (B) for a quick harmonic scan. */
@@ -60,6 +66,7 @@ function SetCard({
   onRemove,
   onHover,
   onPlay,
+  transition: transitionIn,
 }: SetCardProps) {
   const {
     attributes,
@@ -78,7 +85,7 @@ function SetCard({
       onMouseEnter={() => onHover(point.instanceId)}
       onMouseLeave={() => onHover(null)}
       className={cn(
-        'group relative flex w-full cursor-grab items-center gap-2 rounded-md border px-2 py-1.5',
+        'group relative flex w-full cursor-grab flex-col gap-1 rounded-md border px-2 py-1.5',
         'bg-theme-raised transition-colors select-none',
         isHighlighted
           ? 'border-accent bg-theme-raised shadow-[0_0_0_1px_var(--color-accent)]'
@@ -89,6 +96,13 @@ function SetCard({
       {...attributes}
       {...listeners}
     >
+      {transitionIn && <VerdictStrip assessment={transitionIn} />}
+      <div className="flex items-center gap-2">
+      {/* Grip: the card drags from anywhere, this just says so. */}
+      <GripVertical
+        aria-hidden
+        className="-ml-1 size-3.5 shrink-0 text-ink-faint transition-colors group-hover:text-ink-muted"
+      />
       {/* Index doubles as the play control on hover, saving a column. */}
       <button
         type="button"
@@ -121,7 +135,7 @@ function SetCard({
         <p className="truncate text-xs font-semibold leading-tight text-ink">
           {point.title}
         </p>
-        <p className="flex items-center gap-1 truncate text-[11px] leading-tight text-ink-muted">
+        <p className="flex items-center gap-1 truncate text-xs leading-tight text-ink-muted">
           <span className="truncate">{point.artist}</span>
           <span className="ml-auto shrink-0 font-mono text-ink-faint">
             {formatDuration(point.startSec)}
@@ -129,14 +143,14 @@ function SetCard({
         </p>
       </div>
 
-      <div className="flex shrink-0 flex-col items-end gap-0.5 font-mono text-[11px] leading-tight">
+      <div className="flex shrink-0 flex-col items-end gap-0.5 font-mono text-xs leading-tight">
         <span className="flex items-center gap-1">
           <span className="text-bpm-field">
             {point.bpm === null ? '—' : point.bpm.toFixed(0)}
           </span>
           <span
             className={cn(
-              'rounded px-1 text-[10px]',
+              'rounded px-1 text-xs',
               keyBadgeClass(point.keyLabel),
             )}
           >
@@ -163,11 +177,12 @@ function SetCard({
         }}
         className={cn(
           'shrink-0 rounded p-0.5 text-ink-faint opacity-0 transition-all',
-          'group-hover:opacity-100 hover:bg-hover hover:text-ink',
+          'group-hover:opacity-100 focus-visible:opacity-100 hover:bg-hover hover:text-ink',
         )}
       >
         <X className="size-3" />
       </button>
+      </div>
     </li>
   )
 }
@@ -224,6 +239,19 @@ export function SetBuilder({
   }, [loadedName])
   const points = useMemo(() => buildSetPoints(activeQueue), [activeQueue])
   const ids = useMemo(() => points.map((point) => point.instanceId), [points])
+  /** How each track mixes in from the one before it. A playlist has no mix order, so none. */
+  const transitions = useMemo(
+    () =>
+      activeQueue.map((item, index) =>
+        index === 0 || isPlaylist
+          ? null
+          : assessTransition(activeQueue[index - 1].track, item.track),
+      ),
+    [activeQueue, isPlaylist],
+  )
+  const riskyCount = transitions.filter((entry) => entry?.level === 'risky').length
+  /** Where the drop line sits while a library track is dragged over the list. */
+  const [dropLineTop, setDropLineTop] = useState<number | null>(null)
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -281,7 +309,30 @@ export function SetBuilder({
 
   const canSave = activeQueue.length > 0 && setName.trim().length > 0
 
-  /** Dropping a library track adds it where it lands: before the first card whose middle is below the cursor. */
+  /** Where a track dropped at `clientY` lands: before the first card whose middle is below the cursor. */
+  const insertionAt = (clientY: number): { index: number; top: number } => {
+    const cards = Array.from(
+      listRef.current?.querySelectorAll<HTMLElement>('li[data-instance-id]') ?? [],
+    )
+    let index = cards.length
+    for (let cardIndex = 0; cardIndex < cards.length; cardIndex += 1) {
+      const box = cards[cardIndex].getBoundingClientRect()
+      if (clientY < box.top + box.height / 2) {
+        index = cardIndex
+        break
+      }
+    }
+    const next = cards[index]
+    const last = cards[cards.length - 1]
+    const top = next
+      ? next.offsetTop - 3
+      : last
+        ? last.offsetTop + last.offsetHeight + 1
+        : 0
+    return { index, top }
+  }
+
+  /** Dropping a library track adds it where the drop line shows. */
   const { isOver, dropHandlers } = useTrackDrop((track, event) => {
     // A drop on a playlist row belongs to that playlist, not the queue.
     if (
@@ -290,15 +341,17 @@ export function SetBuilder({
     ) {
       return
     }
-    const cards = listRef.current?.querySelectorAll<HTMLElement>('li[data-instance-id]')
-    let index = activeQueue.length
-    cards?.forEach((card, cardIndex) => {
-      if (index !== activeQueue.length) return
-      const box = card.getBoundingClientRect()
-      if (event.clientY < box.top + box.height / 2) index = cardIndex
-    })
-    addTrackToSet(track, index)
+    addTrackToSet(track, insertionAt(event.clientY).index)
   })
+
+  const handleDragOver = (event: DragEvent<HTMLElement>) => {
+    dropHandlers.onDragOver(event)
+    if (!isTrackDrag()) return
+    // The line only means something over the list itself.
+    const overList =
+      event.target instanceof Node && listRef.current?.contains(event.target)
+    setDropLineTop(overList ? insertionAt(event.clientY).top : null)
+  }
 
   if (collapsed) {
     return (
@@ -332,6 +385,7 @@ export function SetBuilder({
   return (
     <section
       {...dropHandlers}
+      onDragOver={handleDragOver}
       className={cn(
         'queue-panel studio-panel flex min-w-0 shrink-0 flex-col',
         isOver && 'shadow-[inset_0_0_0_2px_var(--color-accent)]',
@@ -378,7 +432,18 @@ export function SetBuilder({
               </button>
             ))}
           </div>
-          <span className="ml-auto font-mono text-xs text-ink-muted">{activeQueue.length}</span>
+          <span className="ml-auto flex items-center gap-2">
+            {riskyCount > 0 && (
+              <span
+                title="Transitions that may not blend cleanly. See the red notes on the cards."
+                className="flex items-center gap-1 rounded-full bg-danger-soft px-2 py-0.5 text-xs font-semibold text-danger"
+              >
+                <TriangleAlert aria-hidden className="size-3.5" />
+                {riskyCount} risky {riskyCount === 1 ? 'mix' : 'mixes'}
+              </span>
+            )}
+            <span className="font-mono text-xs text-ink-muted">{activeQueue.length}</span>
+          </span>
         </div>
         <form
           className="flex items-center gap-1.5"
@@ -510,7 +575,7 @@ export function SetBuilder({
                         <p className="text-xs font-medium text-ink">
                           Delete {entry.name}?
                         </p>
-                        <p className="text-[10px] text-ink-muted">
+                        <p className="text-xs text-ink-muted">
                           Are you sure? This cannot be undone.
                         </p>
                         <div className="flex items-center justify-end gap-1.5">
@@ -548,7 +613,7 @@ export function SetBuilder({
                           <p className="truncate text-xs font-medium text-ink">
                             {entry.name}
                           </p>
-                          <p className="font-mono text-[10px] text-ink-faint">
+                          <p className="font-mono text-xs text-ink-faint">
                             {entry.track_ids.length} tracks
                           </p>
                         </button>
@@ -581,12 +646,13 @@ export function SetBuilder({
           <SortableContext items={ids} strategy={verticalListSortingStrategy}>
             <ol
               ref={listRef}
-              className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto p-2"
+              className="relative flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto p-2"
             >
-              {points.map((point) => (
+              {points.map((point, index) => (
                 <SetCard
                   key={point.instanceId}
                   point={point}
+                  transition={transitions[index] ?? null}
                   isHighlighted={point.instanceId === highlightedInstanceId}
                   isPlaying={
                     isPlaying && playingTrack?.track_id === point.trackId
@@ -596,6 +662,15 @@ export function SetBuilder({
                   onPlay={handlePlay}
                 />
               ))}
+              {isOver && dropLineTop !== null && (
+                <li
+                  aria-hidden
+                  className="pointer-events-none absolute inset-x-2 z-20 flex h-0.5 items-center rounded-full bg-accent"
+                  style={{ top: dropLineTop }}
+                >
+                  <span className="-ml-1 size-2 rounded-full bg-accent" />
+                </li>
+              )}
             </ol>
           </SortableContext>
         </DndContext>

@@ -11,7 +11,6 @@ body { background: var(--desk); }
 .studio-workspace { min-height: 0; flex: 1; display: flex; }
 .studio-nav { position: relative; z-index: 20; }
 .studio-nav h1 { font-size: 1.1rem; }
-.session-chip { color: var(--quiet); font-variant-numeric: tabular-nums; }
 .library-status::before { content: ''; display: inline-block; width: 6px; height: 6px; margin-right: 6px; vertical-align: middle; border-radius: 50%; background: var(--quiet); }
 .library-status[data-connected='true']::before { background: var(--signal); }
 .studio-panel { min-width: 0; background: var(--desk); }
@@ -29,13 +28,13 @@ body { background: var(--desk); }
 .trajectory .recharts-cartesian-grid line { stroke: var(--edge); }
 .trajectory .recharts-cartesian-axis-tick text { fill: var(--quiet); }
 .deck-disc { color: var(--quiet); }
-.deck-label { font: 500 .75rem/1.4 var(--font-mono); letter-spacing: .08em; text-transform: uppercase; }
+.deck-label { font: 500 .857rem/1.4 var(--font-mono); letter-spacing: .08em; text-transform: uppercase; }
 .queue-empty { margin: .75rem; border: 1px dashed var(--edge); border-radius: .65rem; padding: 1.5rem 1rem; text-align: center; background: var(--color-theme-raised); }
 .queue-empty-icon { display: flex; justify-content: center; margin-bottom: .4rem; }
 .catalog-empty { display: flex; align-items: center; gap: .75rem; padding: 1.25rem .75rem; }
 .catalog-empty > svg { color: var(--quiet); }
 @media (max-width: 600px) {
-  .library-status { display: none; }
+  .library-status, .studio-status-divider { display: none; }
   .studio-shell { overflow-x: auto; }
   .studio-workspace { min-width: 760px; }
 }

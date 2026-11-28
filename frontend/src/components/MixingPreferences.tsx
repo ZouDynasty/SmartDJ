@@ -197,7 +197,7 @@ function PresetButton({
         </span>
       )}
       {info && (
-        <span className="text-[11px] leading-snug text-ink-muted">{info.description}</span>
+        <span className="text-xs leading-snug text-ink-muted">{info.description}</span>
       )}
       <WeightBar importance={preset.importance} />
       <span className="sr-only">
@@ -427,7 +427,7 @@ export function MixingPreferences() {
               </div>
               <ul
                 aria-label="Bar colors"
-                className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-ink-muted"
+                className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-muted"
               >
                 <li className="text-ink-faint">Bar shows weight of</li>
                 {FACTORS.map(({ id, label, fill }) => (
@@ -464,7 +464,7 @@ export function MixingPreferences() {
                   {isCustom && (
                     <span
                       role="status"
-                      className="flex items-center gap-1 rounded-full bg-chip px-2 py-0.5 text-[11px] font-semibold text-chip-ink"
+                      className="flex items-center gap-1 rounded-full bg-chip px-2 py-0.5 text-xs font-semibold text-chip-ink"
                     >
                       <SlidersHorizontal aria-hidden className="size-3" />
                       Custom preferences
@@ -476,7 +476,7 @@ export function MixingPreferences() {
                       onClick={() => defaultPreset && setDraft(defaultPreset.importance)}
                       disabled={atDefault}
                       className={cn(
-                        'flex items-center gap-1 rounded px-1 py-0.5 text-[11px] text-ink-muted hover:bg-hover hover:text-ink disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent',
+                        'flex items-center gap-1 rounded px-1 py-0.5 text-xs text-ink-muted hover:bg-hover hover:text-ink disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent',
                         focusRing,
                       )}
                     >
@@ -529,7 +529,7 @@ export function MixingPreferences() {
                   })}
                   <div
                     aria-hidden
-                    className="flex justify-between text-[11px] text-ink-faint"
+                    className="flex justify-between text-xs text-ink-faint"
                   >
                     <span>Less important</span>
                     <span>More important</span>

@@ -234,7 +234,7 @@ export function SetGraph({
   const setHighlight = useSetStore((state) => state.setHighlight)
   const palette = useGraphPalette()
   const tickStyle = useMemo(
-    () => ({ fill: palette.tick, fontSize: 11 }) as const,
+    () => ({ fill: palette.tick, fontSize: 12 }) as const,
     [palette],
   )
 

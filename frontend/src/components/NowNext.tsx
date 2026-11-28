@@ -4,8 +4,9 @@ import { Artwork } from '@/components/Artwork'
 import { MixPathButton } from '@/components/MixPathButton'
 import { useTrackDrop } from '@/lib/dragTrack'
 import { cn } from '@/lib/utils'
+import { CheckChip, VerdictPill } from '@/components/TransitionVerdict'
 import {
-  camelotRelation,
+  assessTransition,
   formatDuration,
   normalizedEnergy,
   trackArtist,
@@ -195,53 +196,44 @@ function TransitionSummary({
 }) {
   if (!left || !right) {
     return (
-      <div className="flex shrink-0 flex-col items-center justify-center gap-1.5 px-2">
-        <ArrowRight className="size-4 text-ink-faint" />
+      <div className="flex w-56 shrink-0 flex-col items-center justify-center gap-1.5 px-2 text-center">
+        <ArrowRight aria-hidden className="size-4 text-ink-faint" />
+        <p className="text-xs text-ink-muted">
+          {left || right
+            ? 'Add a track to the other player to see if they mix.'
+            : 'Drop a track in each player to see if they mix.'}
+        </p>
         <MixPathButton compact />
       </div>
     )
   }
 
-  const bpmDelta =
-    left.bpm !== null && right.bpm !== null ? right.bpm - left.bpm : null
-  const bpmPercent =
-    bpmDelta !== null && left.bpm ? (bpmDelta / left.bpm) * 100 : null
-  const energyDelta =
-    left.energy !== null && right.energy !== null
-      ? (right.energy - left.energy) * 10
-      : null
-  const relation = camelotRelation(left.keyLabel, right.keyLabel)
-
-  // Beatmatching stays comfortable inside roughly ±6%.
-  const bpmSafe = bpmPercent === null || Math.abs(bpmPercent) <= 6
+  const assessment = assessTransition(left.track, right.track)
+  const { bpmDelta, energyDelta } = assessment
 
   return (
-    <div className="flex shrink-0 flex-col items-center gap-1 px-3">
-      <ArrowRight className="size-4 text-ink-muted" />
-      <div className="flex items-center gap-2 font-mono text-xs whitespace-nowrap">
-        <span className={bpmSafe ? 'text-bpm-field' : 'text-danger'}>
+    <div
+      className="flex w-72 shrink-0 flex-col items-center justify-center gap-1.5 px-2 text-center"
+      aria-live="polite"
+    >
+      <VerdictPill assessment={assessment} />
+      <p className="text-xs text-ink-muted">{assessment.reason}</p>
+      <div className="flex flex-wrap items-center justify-center gap-1 font-mono">
+        <CheckChip status={assessment.bpm.status} title={assessment.bpm.text}>
           {bpmDelta === null
             ? 'BPM —'
             : `${bpmDelta >= 0 ? '+' : ''}${bpmDelta.toFixed(1)} BPM`}
-        </span>
-        <span className="text-ink-faint">|</span>
-        <span
-          className={
-            relation === null
-              ? 'text-ink-muted'
-              : relation.compatible
-                ? 'font-semibold text-key-field'
-                : 'text-key-field'
-          }
-        >
-          {relation?.label ?? 'Key —'}
-        </span>
-        <span className="text-ink-faint">|</span>
-        <span className="text-energy-field">
+        </CheckChip>
+        <CheckChip status={assessment.key.status} title={assessment.key.text}>
+          {left.keyLabel && right.keyLabel
+            ? `${left.keyLabel} → ${right.keyLabel}`
+            : 'Key —'}
+        </CheckChip>
+        <CheckChip status={assessment.energy.status} title={assessment.energy.text}>
           {energyDelta === null
             ? 'Energy —'
             : `${energyDelta >= 0 ? '+' : ''}${energyDelta.toFixed(1)} energy`}
-        </span>
+        </CheckChip>
       </div>
       <MixPathButton compact />
     </div>

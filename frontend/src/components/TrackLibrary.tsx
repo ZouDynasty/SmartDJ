@@ -4,6 +4,7 @@ import {
   ChevronDown,
   ChevronUp,
   Disc3,
+  GripVertical,
   Link2,
   Pause,
   Play,
@@ -29,7 +30,9 @@ import {
   type LibraryColumnWidths,
 } from '@/lib/libraryColumns'
 import { cn } from '@/lib/utils'
+import { VerdictIcon } from '@/components/TransitionVerdict'
 import {
+  assessTransition,
   camelotIndex,
   camelotRelation,
   formatDuration,
@@ -543,6 +546,45 @@ export function TrackLibrary() {
             )}
           />
         </div>
+
+        <div className="flex shrink-0 items-center gap-2">
+          {!compatibleSeed && (
+            <span className="hidden text-xs text-ink-muted lg:inline">
+              {selectedTrack
+                ? 'Selected track needs a BPM and key'
+                : 'Click a track to find what mixes with it'}
+            </span>
+          )}
+          <button
+            type="button"
+            disabled={!compatibleSeed}
+            aria-pressed={showCompatible && !!compatibleSeed}
+            title={
+              compatibleSeed
+                ? `Rank tracks that mix with ${trackTitle(compatibleSeed)}: same or adjacent key, BPM within 10%`
+                : selectedTrack
+                  ? 'The selected track needs a BPM and key to find compatible tracks'
+                  : 'Select a track first'
+            }
+            onClick={() => {
+              const next = !showCompatible
+              setShowCompatible(next)
+              if (next) setSortField('compatibility')
+            }}
+            className={cn(
+              'flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border-2 px-3.5 py-1.5 text-sm font-semibold tracking-tight transition-colors',
+              compatibleSeed
+                ? showCompatible
+                  ? 'border-accent bg-accent text-on-accent shadow-md shadow-accent/40 ring-2 ring-accent/30 hover:bg-accent-hover'
+                  : 'border-accent bg-accent text-on-accent shadow-sm shadow-accent/30 hover:bg-accent-hover'
+                : 'cursor-not-allowed border-line bg-raised text-ink-faint',
+            )}
+          >
+            <Link2 aria-hidden className="size-4" />
+            {showCompatible && compatibleSeed ? 'Showing compatible' : 'Show compatible'}
+            {showCompatible && compatibleSeed && <X aria-hidden className="size-3.5" />}
+          </button>
+        </div>
         </div>
 
         <div className="flex items-center gap-3 px-4 pb-2.5">
@@ -585,36 +627,17 @@ export function TrackLibrary() {
               </button>
             )}
           </div>
-          <div className="flex shrink-0 items-center gap-2">
-            <button
-              type="button"
-              disabled={!compatibleSeed}
-              title={
-                compatibleSeed
-                  ? `Rank tracks that mix with ${trackTitle(compatibleSeed)} — same or adjacent Camelot, BPM within 10%`
-                  : selectedTrack
-                    ? 'The selected track needs a BPM and key to find compatible tracks'
-                    : 'Select a track first'
-              }
-              onClick={() => {
-                const next = !showCompatible
-                setShowCompatible(next)
-                if (next) setSortField('compatibility')
-              }}
-              className={cn(
-                'flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs font-semibold tracking-tight transition-colors',
-                showCompatible && compatibleSeed
-                  ? 'border-accent bg-accent text-on-accent shadow-sm shadow-accent/30'
-                  : 'border-accent bg-theme-raised text-accent-ink hover:bg-theme',
-                !compatibleSeed &&
-                  'cursor-not-allowed border-line bg-raised text-ink-faint hover:bg-raised',
-              )}
-            >
-              <Link2 className="size-3.5" />
-              {showCompatible ? 'Showing compatible' : 'Show compatible'}
-            </button>
-          </div>
         </div>
+        {showRanking && compatibleSeed && (
+          <p className="flex items-center gap-2 border-t border-line bg-accent/10 px-4 py-1.5 text-xs text-ink">
+            <Link2 aria-hidden className="size-3.5 shrink-0 text-accent-ink" />
+            <span className="min-w-0 truncate">
+              Tracks that mix with{' '}
+              <strong className="font-semibold">{trackTitle(compatibleSeed)}</strong>
+              , best matches first. The icon in each row says how smooth the switch would be.
+            </span>
+          </p>
+        )}
       </header>
 
       <div className="mx-4 mb-4 flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-line bg-panel">
@@ -760,6 +783,10 @@ export function TrackLibrary() {
                       style={{ left }}
                     />
                   ))}
+                  <GripVertical
+                    aria-hidden
+                    className="pointer-events-none absolute top-1/2 left-0.5 size-3 -translate-y-1/2 text-ink-faint opacity-0 transition-opacity group-hover/row:opacity-100"
+                  />
                   <button
                     type="button"
                     aria-label={`Play ${trackTitle(track)}`}
@@ -820,6 +847,11 @@ export function TrackLibrary() {
                       className="flex min-w-0 items-center justify-end gap-1.5 overflow-hidden"
                       title={score ? compatibilityBreakdown(score) : undefined}
                     >
+                      {compatibleSeed && (
+                        <VerdictIcon
+                          assessment={assessTransition(compatibleSeed, track)}
+                        />
+                      )}
                       <span className="h-1 w-10 shrink-0 overflow-hidden rounded-full bg-canvas">
                         <span
                           className="block h-full rounded-full bg-ink"
