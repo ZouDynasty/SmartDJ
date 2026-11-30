@@ -7,6 +7,7 @@ Run with::
 
 from __future__ import annotations
 
+import os
 import re
 import sqlite3
 import sys
@@ -42,11 +43,23 @@ from candidate_retriever import CandidateRetriver
 from compatible_ranking import compatibility_ranking
 from nearest_path import Nearest_Path
 
-#: Vite dev server origins.
-ALLOWED_ORIGINS = (
+#: Local Vite always allowed. Extra demo hosts (e.g. Vercel) come from
+#: ``CORS_ORIGINS`` in the environment — comma-separated full origins.
+_LOCAL_ORIGINS = (
     "http://localhost:5173",
     "http://127.0.0.1:5173",
 )
+
+
+def _cors_origins() -> list[str]:
+    extra = [
+        origin.strip().rstrip("/")
+        for origin in os.environ.get("CORS_ORIGINS", "").split(",")
+        if origin.strip()
+    ]
+    # Preserve order, drop duplicates.
+    return list(dict.fromkeys([*_LOCAL_ORIGINS, *extra]))
+
 
 STREAM_CHUNK_BYTES = 256 * 1024
 
@@ -68,7 +81,7 @@ app = FastAPI(title="SmartDJ Library API", version="1.0.0")
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=list(ALLOWED_ORIGINS),
+    allow_origins=_cors_origins(),
     allow_methods=["GET", "POST"],
     allow_headers=["Authorization", "Range", "Content-Type"],
     expose_headers=["Accept-Ranges", "Content-Range", "Content-Length"],
