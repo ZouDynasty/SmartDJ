@@ -31,6 +31,19 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
       const body = (await response.json()) as { detail?: unknown }
       if (typeof body.detail === 'string' && body.detail.trim()) {
         detail = body.detail
+      } else if (Array.isArray(body.detail) && body.detail.length > 0) {
+        // FastAPI 422 validation errors are an array of { loc, msg, type }.
+        detail = body.detail
+          .map((entry) => {
+            if (!entry || typeof entry !== 'object') return String(entry)
+            const item = entry as { loc?: unknown; msg?: unknown }
+            const where = Array.isArray(item.loc)
+              ? item.loc.filter((part) => part !== 'body').join('.')
+              : ''
+            const message = typeof item.msg === 'string' ? item.msg : 'Invalid value'
+            return where ? `${where}: ${message}` : message
+          })
+          .join('; ')
       }
     } catch {
       /* keep the status line when the body is not JSON */
@@ -145,9 +158,10 @@ export function startLibrarySetup(paths: {
   return apiFetch<LibrarySetupStatus>('/setup', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
+    // Send "" rather than null so older API schemas that expect a string still parse.
     body: JSON.stringify({
-      music_root: paths.music_root,
-      rekordbox_xml: paths.rekordbox_xml?.trim() || null,
+      music_root: paths.music_root.trim(),
+      rekordbox_xml: paths.rekordbox_xml?.trim() || '',
     }),
   })
 }

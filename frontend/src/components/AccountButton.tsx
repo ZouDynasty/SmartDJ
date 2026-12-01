@@ -12,15 +12,8 @@ import {
 } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { useTheme } from '@/lib/theme'
-import type { ThemeMode } from '@/lib/theme'
-import { cn } from '@/lib/utils'
 import { useSetStore } from '@/store/useSetStore'
 import type { AuthUser } from '@/types'
-
-const THEME_OPTIONS: { value: ThemeMode; label: string; icon: typeof Sun }[] = [
-  { value: 'light', label: 'Light', icon: Sun },
-  { value: 'dark', label: 'Dark', icon: Moon },
-]
 
 const AUTH_ERROR_PARAMS = ['error', 'error_code', 'error_description']
 
@@ -42,6 +35,23 @@ const buttonClass =
 
 const menuItemClass =
   'flex w-full items-start gap-2.5 px-3 py-2 text-left text-xs hover:bg-theme'
+
+/** Same sun/moon control before and after sign-in. */
+function ThemeToggle() {
+  const theme = useTheme((state) => state.theme)
+  const setTheme = useTheme((state) => state.setTheme)
+  return (
+    <button
+      type="button"
+      aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}
+      title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+      onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+      className="rounded-md p-1 text-ink-muted hover:bg-hover hover:text-ink"
+    >
+      {theme === 'dark' ? <Sun aria-hidden size={16} /> : <Moon aria-hidden size={16} />}
+    </button>
+  )
+}
 
 function Avatar({ user, size }: { user: AuthUser; size: string }) {
   return user.picture_url ? (
@@ -67,8 +77,6 @@ function AccountMenu({
   const rootRef = useRef<HTMLDivElement>(null)
   const setSetupOpen = useSetStore((state) => state.setSetupOpen)
   const setMixingOpen = useSetStore((state) => state.setMixingOpen)
-  const theme = useTheme((state) => state.theme)
-  const setTheme = useTheme((state) => state.setTheme)
 
   useEffect(() => {
     if (!open) return
@@ -138,37 +146,10 @@ function AccountMenu({
             <span>
               <span className="block font-semibold text-ink">Library setup</span>
               <span className="block text-ink-muted">
-                Rekordbox file and music folder
+                Music folder and optional Rekordbox export
               </span>
             </span>
           </button>
-          <div
-            role="group"
-            aria-label="Appearance"
-            className="flex items-center gap-2 border-t border-theme-line px-3 py-2"
-          >
-            <span className="text-xs font-semibold text-ink">Appearance</span>
-            <div className="ml-auto flex overflow-hidden rounded-md border border-theme-line">
-              {THEME_OPTIONS.map(({ value, label, icon: Icon }) => (
-                <button
-                  key={value}
-                  type="button"
-                  role="menuitemradio"
-                  aria-checked={theme === value}
-                  onClick={() => setTheme(value)}
-                  className={cn(
-                    'flex items-center gap-1 px-2 py-1 text-xs font-semibold',
-                    theme === value
-                      ? 'bg-accent text-on-accent'
-                      : 'text-ink-muted hover:bg-theme hover:text-ink',
-                  )}
-                >
-                  <Icon aria-hidden className="size-3.5" />
-                  {label}
-                </button>
-              ))}
-            </div>
-          </div>
           <div className="flex items-center gap-2.5 border-t border-theme-line px-3 py-2">
             <Avatar user={user} size="size-7" />
             <div className="min-w-0 flex-1">
@@ -202,8 +183,6 @@ function AccountMenu({
 
 export function AccountButton() {
   const status = useSetStore((state) => state.auth)
-  const theme = useTheme((state) => state.theme)
-  const setTheme = useTheme((state) => state.setTheme)
   const [error, setError] = useState<string | null>(takeAuthError)
 
   const client = supabase
@@ -245,23 +224,14 @@ export function AccountButton() {
       {error && (
         <span className="text-xs text-danger">Sign-in failed: {error}</span>
       )}
+      <ThemeToggle />
       {status.user ? (
         <AccountMenu user={status.user} onLogout={handleLogout} />
       ) : (
-        <>
-          <button
-            type="button"
-            aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}
-            onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
-            className="rounded-md p-1 text-ink-muted hover:bg-hover hover:text-ink"
-          >
-            {theme === 'dark' ? <Sun aria-hidden size={16} /> : <Moon aria-hidden size={16} />}
-          </button>
-          <button type="button" onClick={handleSignIn} className={buttonClass}>
-            <LogIn aria-hidden className="size-3.5" />
-            Sign in with Google
-          </button>
-        </>
+        <button type="button" onClick={handleSignIn} className={buttonClass}>
+          <LogIn aria-hidden className="size-3.5" />
+          Sign in with Google
+        </button>
       )}
     </div>
   )

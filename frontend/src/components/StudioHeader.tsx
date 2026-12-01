@@ -11,8 +11,7 @@ interface Props {
 
 /**
  * One status pill instead of two loose labels: the set being built, then the
- * library behind it. Settings, appearance and the account live in the single
- * menu on the right.
+ * library behind it. Theme toggle, settings, and account sit on the right.
  */
 export function StudioHeader({ name, count, duration, library, connected }: Props) {
   return (

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { FileCode2, FolderOpen, Library, LoaderCircle } from 'lucide-react'
+import { FileCode2, FolderOpen, Library, LoaderCircle, X } from 'lucide-react'
 import {
   browseForPath,
   getLibrarySetup,
@@ -173,14 +173,16 @@ export function LibrarySetup() {
     (status?.configured || status?.database_exists || running)
   const canBrowse = Boolean(status?.browse_available)
 
+  const canDismiss = !submitting && !importingTracks
+
   useEffect(() => {
-    if (!open || !canClose) return
+    if (!open || !canDismiss) return
     const handleKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') setOpen(false)
     }
     document.addEventListener('keydown', handleKey)
     return () => document.removeEventListener('keydown', handleKey)
-  }, [open, canClose, setOpen])
+  }, [open, canDismiss, setOpen])
 
   if (signedInUserId === null || status === null || !job) return null
 
@@ -248,7 +250,7 @@ export function LibrarySetup() {
           <span className="rounded-lg bg-theme p-2">
             <Library className="size-4 text-accent-ink" />
           </span>
-          <div>
+          <div className="min-w-0 flex-1">
             <h2 id="library-setup-title" className="text-sm font-semibold text-ink">
               {status.configured ? 'Library setup' : 'Set up your library'}
             </h2>
@@ -259,13 +261,29 @@ export function LibrarySetup() {
               stay on this computer only.
             </p>
           </div>
+          <button
+            type="button"
+            aria-label="Close library setup"
+            title={
+              importingTracks
+                ? 'Wait for the catalog pass to finish'
+                : running
+                  ? 'Continue import in the background'
+                  : 'Close'
+            }
+            disabled={submitting || importingTracks}
+            onClick={() => setOpen(false)}
+            className="shrink-0 rounded-md p-2 text-ink-muted hover:bg-hover hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <X aria-hidden className="size-4" />
+          </button>
         </div>
 
         <PathField
           label="Music folder"
           hint={`Required. ${pasteHint}`}
           value={musicRoot}
-          placeholder="/Users/you/Music/DJ"
+          placeholder="~/Documents/Edit Stems"
           icon={FolderOpen}
           disabled={formDisabled}
           canBrowse={canBrowse}
@@ -274,9 +292,9 @@ export function LibrarySetup() {
         />
         <PathField
           label="Rekordbox XML export (optional)"
-          hint="If you have one: File → Export Collection in xml format. Leave blank to scan the music folder only."
+          hint="If you have one: File → Export Collection in xml format. Leave this field empty to scan the music folder only."
           value={xmlPath}
-          placeholder="/Users/you/Documents/rekordbox.xml"
+          placeholder="Leave blank, or paste ~/Documents/rekordbox.xml"
           icon={FileCode2}
           disabled={formDisabled}
           canBrowse={canBrowse}

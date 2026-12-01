@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from api import auth
 from api.library import DB_PATH
@@ -37,8 +37,15 @@ router = APIRouter(
 
 class SetupRequest(BaseModel):
     music_root: str
-    #: Optional. When omitted, the music folder is scanned and tags/analysis fill gaps.
-    rekordbox_xml: str | None = Field(default=None)
+    #: Optional. Empty / omitted / null → scan the music folder and impute missing fields.
+    rekordbox_xml: str = Field(default="")
+
+    @field_validator("rekordbox_xml", mode="before")
+    @classmethod
+    def _coerce_xml(cls, value: object) -> str:
+        if value is None:
+            return ""
+        return str(value)
 
 
 class BrowseRequest(BaseModel):
@@ -87,16 +94,45 @@ def _status() -> dict[str, Any]:
     }
 
 
+#: Example paths shown in the UI — treat as blank if submitted unchanged.
+_PLACEHOLDER_PATHS = {
+    "/Users/you/Documents/rekordbox.xml",
+    "/Users/you/Music/DJ",
+    "~/Documents/rekordbox.xml",
+    "~/Music/DJ",
+}
+
+
 def _clean_path(raw: str) -> Path:
-    return Path(raw.strip().strip("\"'")).expanduser()
+    """Resolve a pasted path, including common macOS shortcuts.
+
+    Accepts ``~/…`` and bare ``/Documents/…`` / ``/Music/…`` pastes that omit
+    ``/Users/<name>``.
+    """
+    text = raw.strip().strip("\"'")
+    path = Path(text).expanduser()
+    if path.exists():
+        return path
+    # "/Documents/Edit Stems" → "/Users/<you>/Documents/Edit Stems"
+    under_home = Path.home() / str(path).lstrip("/")
+    if under_home.exists():
+        return under_home
+    return path
 
 
 def _optional_xml(raw: str | None) -> Path | None:
-    if raw is None or not raw.strip():
+    if raw is None or not raw.strip() or raw.strip() in _PLACEHOLDER_PATHS:
         return None
     path = _clean_path(raw)
     if not path.is_file():
-        raise HTTPException(status_code=400, detail=f"Rekordbox XML not found: {path}")
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"Rekordbox XML not found: {path}. "
+                "Paste the full path (e.g. /Users/you/Documents/rekordbox.xml), "
+                "or leave the field blank to scan the music folder only."
+            ),
+        )
     with path.open("rb") as handle:
         head = handle.read(4096)
     if b"DJ_PLAYLISTS" not in head:
@@ -111,9 +147,24 @@ def _optional_xml(raw: str | None) -> Path | None:
 
 
 def _validate_folder(raw: str) -> Path:
+    if not raw.strip() or raw.strip() in _PLACEHOLDER_PATHS:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "Music folder is required. Paste an absolute path such as "
+                f"{Path.home() / 'Documents' / 'Edit Stems'}."
+            ),
+        )
     path = _clean_path(raw)
-    if not raw.strip() or not path.is_dir():
-        raise HTTPException(status_code=400, detail=f"Music folder not found: {path}")
+    if not path.is_dir():
+        example = Path.home() / "Documents" / "Edit Stems"
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"Music folder not found: {path}. "
+                f"Paste a full path such as {example} or ~/Documents/Edit Stems."
+            ),
+        )
     return path.resolve()
 
 
