@@ -1,7 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { FileCode2, FolderOpen, Library, LoaderCircle, X } from 'lucide-react'
+import {
+  FileCode2,
+  FolderOpen,
+  Library,
+  LoaderCircle,
+  Square,
+  X,
+} from 'lucide-react'
 import {
   browseForPath,
+  cancelLibrarySetup,
   getLibrarySetup,
   markLibrarySetupSeen,
   startLibrarySetup,
@@ -19,30 +27,155 @@ const secondaryButtonClass =
 const primaryButtonClass =
   'rounded-lg border border-accent bg-accent px-3 py-1.5 text-xs font-semibold text-ink hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50'
 
-function phaseLabel(job: LibraryImportJob): string {
-  return job.phase === 'analysis'
-    ? 'Analyzing audio for energy and missing BPM, key and genre'
-    : 'Importing tracks'
+function formatDuration(totalSeconds: number): string {
+  const seconds = Math.max(0, Math.floor(totalSeconds))
+  const mins = Math.floor(seconds / 60)
+  const secs = seconds % 60
+  if (mins >= 60) {
+    const hours = Math.floor(mins / 60)
+    const remMins = mins % 60
+    return `${hours}:${String(remMins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`
+  }
+  return `${mins}:${String(secs).padStart(2, '0')}`
 }
 
-function ImportProgress({ job }: { job: LibraryImportJob }) {
-  const percent = job.total > 0 ? Math.round((job.done / job.total) * 100) : 0
+function phaseLabel(job: LibraryImportJob): string {
+  if (job.state === 'cancelled') return 'Import cancelled'
+  if (job.state === 'done') return 'Import complete'
+  if (job.state === 'error') return 'Import failed'
+  return job.phase === 'analysis'
+    ? 'Analyzing audio'
+    : 'Importing track list'
+}
+
+function phaseHint(job: LibraryImportJob): string {
+  if (job.state === 'cancelled') {
+    return 'Tracks already added are kept. Re-run setup to finish analysis.'
+  }
+  if (job.state === 'done') {
+    return job.message ?? 'Your library is ready.'
+  }
+  if (job.state === 'error') {
+    return job.message ?? 'Something went wrong.'
+  }
+  return job.phase === 'analysis'
+    ? 'Filling in BPM, key, genre, and energy. You can close this and keep working.'
+    : 'Building the catalog so you can browse quickly. Analysis comes next.'
+}
+
+function useElapsedSeconds(iso: string | null, active: boolean): number {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    if (!active || !iso) return
+    setNow(Date.now())
+    const handle = window.setInterval(() => setNow(Date.now()), 1000)
+    return () => window.clearInterval(handle)
+  }, [active, iso])
+  if (!iso) return 0
+  const started = Date.parse(iso)
+  if (Number.isNaN(started)) return 0
+  return Math.max(0, (now - started) / 1000)
+}
+
+function ImportProgress({
+  job,
+  compact = false,
+  onCancel,
+  cancelling,
+}: {
+  job: LibraryImportJob
+  compact?: boolean
+  onCancel?: () => void
+  cancelling?: boolean
+}) {
+  const running = job.state === 'running'
+  const elapsed = useElapsedSeconds(job.phase_started_at ?? job.started_at, running)
+  const percent = job.total > 0 ? Math.min(100, Math.round((job.done / job.total) * 100)) : 0
+  const etaSeconds =
+    running && job.done > 0 && job.total > job.done
+      ? (elapsed / job.done) * (job.total - job.done)
+      : null
+
   return (
-    <div className="flex flex-col gap-1.5">
-      <div className="flex items-center justify-between gap-3 text-xs text-ink-muted">
-        <span className="flex items-center gap-1.5">
-          <LoaderCircle className="size-3.5 animate-spin text-accent-ink" />
-          {phaseLabel(job)}
+    <div
+      className={cn(
+        'flex flex-col gap-2 rounded-lg border border-theme-line bg-theme-raised',
+        compact ? 'p-3' : 'p-3.5',
+      )}
+      role="status"
+      aria-live="polite"
+      aria-label={phaseLabel(job)}
+    >
+      <div className="flex items-start gap-2">
+        <span className="mt-0.5 shrink-0">
+          {running ? (
+            <LoaderCircle className="size-4 animate-spin text-accent-ink" />
+          ) : (
+            <Library className="size-4 text-accent-ink" />
+          )}
         </span>
-        <span className="font-mono">
-          {job.total > 0 ? `${job.done} / ${job.total}` : 'scanning…'}
-        </span>
+        <div className="min-w-0 flex-1">
+          <p className="text-xs font-semibold text-ink">{phaseLabel(job)}</p>
+          <p className="mt-0.5 text-xs leading-snug text-ink-muted">{phaseHint(job)}</p>
+        </div>
+        {running && onCancel && (
+          <button
+            type="button"
+            onClick={(event) => {
+              event.stopPropagation()
+              onCancel()
+            }}
+            disabled={cancelling}
+            title="Stop after the current track"
+            className={cn(secondaryButtonClass, 'px-2 py-1')}
+          >
+            {cancelling ? (
+              <LoaderCircle className="size-3.5 animate-spin" />
+            ) : (
+              <Square className="size-3 fill-current" />
+            )}
+            Cancel
+          </button>
+        )}
       </div>
+
       <div className="h-1.5 overflow-hidden rounded-full bg-raised">
         <div
-          className="h-full rounded-full bg-accent transition-[width]"
-          style={{ width: `${percent}%` }}
+          className={cn(
+            'h-full rounded-full transition-[width]',
+            job.state === 'error'
+              ? 'bg-danger'
+              : job.state === 'cancelled'
+                ? 'bg-ink-muted'
+                : 'bg-accent',
+          )}
+          style={{
+            width:
+              job.state === 'done'
+                ? '100%'
+                : job.total > 0
+                  ? `${percent}%`
+                  : running
+                    ? '15%'
+                    : '0%',
+          }}
         />
+      </div>
+
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-xs text-ink-muted">
+        <span>
+          {job.total > 0
+            ? `${job.done} / ${job.total}${job.total > 0 ? ` · ${percent}%` : ''}`
+            : running
+              ? 'Starting…'
+              : '—'}
+        </span>
+        {(running || job.phase_started_at) && (
+          <span>Elapsed {formatDuration(elapsed)}</span>
+        )}
+        {etaSeconds !== null && Number.isFinite(etaSeconds) && (
+          <span>~{formatDuration(etaSeconds)} left</span>
+        )}
       </div>
     </div>
   )
@@ -100,7 +233,8 @@ function PathField({
 
 /**
  * Asks for the music folder (and optionally a Rekordbox XML) the first time
- * this machine signs in, then shows the import while the API builds the library.
+ * this machine signs in, then shows import progress. Closing the dialog does
+ * not stop the job — a dock keeps the progress bar updating in the background.
  */
 export function LibrarySetup() {
   const signedInUserId = useSetStore((state) => state.auth?.user?.id ?? null)
@@ -114,6 +248,8 @@ export function LibrarySetup() {
   const [error, setError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const [browsing, setBrowsing] = useState(false)
+  const [cancelling, setCancelling] = useState(false)
+  const [dockDismissed, setDockDismissed] = useState(false)
   const previousJob = useRef<LibraryImportJob | null>(null)
 
   const applyStatus = useCallback((next: LibrarySetupStatus) => {
@@ -131,8 +267,6 @@ export function LibrarySetup() {
     getLibrarySetup(controller.signal)
       .then((next) => {
         applyStatus(next)
-        // Auto-open only the first time; afterwards it is reachable from the
-        // account menu, and a running import shows the small progress card.
         if (!next.seen) {
           setOpen(true)
           markLibrarySetupSeen().catch(() => {})
@@ -144,8 +278,12 @@ export function LibrarySetup() {
     return () => controller.abort()
   }, [signedInUserId, applyStatus, setOpen])
 
-  const running = status?.job.state === 'running'
+  const job = status?.job
+  const running = job?.state === 'running'
+  const finished =
+    job?.state === 'done' || job?.state === 'cancelled' || job?.state === 'error'
 
+  // Keep polling whether the dialog is open or the background dock is showing.
   useEffect(() => {
     if (!running) return
     const handle = window.setInterval(() => {
@@ -154,26 +292,24 @@ export function LibrarySetup() {
     return () => window.clearInterval(handle)
   }, [running, applyStatus])
 
-  // Reload the catalog once tracks land, and again when analysis adds energy.
   useEffect(() => {
-    const job = status?.job ?? null
+    const current = status?.job ?? null
     const before = previousJob.current
-    previousJob.current = job
-    if (!job || !before || before.state !== 'running') return
-    const tracksFinished = before.phase === 'tracks' && job.phase !== 'tracks'
-    const importFinished = job.state !== 'running'
+    previousJob.current = current
+    if (!current || !before || before.state !== 'running') return
+    const tracksFinished = before.phase === 'tracks' && current.phase !== 'tracks'
+    const importFinished = current.state !== 'running'
     if (tracksFinished || importFinished) bumpLibraryVersion()
+    if (before.state === 'running' && current.state === 'running') return
+    if (importFinished) setCancelling(false)
   }, [status, bumpLibraryVersion])
 
-  const job = status?.job
-  const importingTracks = running && job?.phase === 'tracks'
-  const canClose =
-    !submitting &&
-    !importingTracks &&
-    (status?.configured || status?.database_exists || running)
-  const canBrowse = Boolean(status?.browse_available)
+  useEffect(() => {
+    if (running) setDockDismissed(false)
+  }, [running])
 
-  const canDismiss = !submitting && !importingTracks
+  const canBrowse = Boolean(status?.browse_available)
+  const canDismiss = !submitting
 
   useEffect(() => {
     if (!open || !canDismiss) return
@@ -184,18 +320,58 @@ export function LibrarySetup() {
     return () => document.removeEventListener('keydown', handleKey)
   }, [open, canDismiss, setOpen])
 
+  const cancel = () => {
+    setCancelling(true)
+    setError(null)
+    cancelLibrarySetup()
+      .then(applyStatus)
+      .catch((cause: unknown) => {
+        setCancelling(false)
+        setError(cause instanceof Error ? cause.message : 'Could not cancel the import.')
+      })
+  }
+
   if (signedInUserId === null || status === null || !job) return null
 
+  const showDock = !open && !dockDismissed && (running || Boolean(finished && job.message))
+
   if (!open) {
-    if (!running) return null
+    if (!showDock) return null
     return (
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className="fixed bottom-16 right-4 z-40 w-72 rounded-lg border border-theme-line bg-float p-3 text-left shadow-lg"
-      >
-        <ImportProgress job={job} />
-      </button>
+      <div className="fixed bottom-16 right-4 z-40 w-80 rounded-xl border border-theme-line bg-float shadow-lg">
+        <div className="flex items-center justify-between gap-2 border-b border-theme-line px-3 py-2">
+          <button
+            type="button"
+            onClick={() => setOpen(true)}
+            className="min-w-0 flex-1 truncate text-left text-xs font-semibold text-ink hover:text-accent-ink"
+          >
+            Library import
+            {running ? ' · running in background' : ''}
+          </button>
+          <button
+            type="button"
+            aria-label={running ? 'Hide progress' : 'Dismiss'}
+            title={running ? 'Hide for now — import keeps running' : 'Dismiss'}
+            onClick={() => setDockDismissed(true)}
+            className="rounded-md p-1 text-ink-muted hover:bg-hover hover:text-ink"
+          >
+            <X aria-hidden className="size-3.5" />
+          </button>
+        </div>
+        <div className="p-2">
+          <ImportProgress
+            job={job}
+            compact
+            onCancel={running ? cancel : undefined}
+            cancelling={cancelling}
+          />
+        </div>
+        {running && (
+          <p className="border-t border-theme-line px-3 py-2 text-xs text-ink-muted">
+            Close is safe — analysis keeps going. Click the title to reopen setup.
+          </p>
+        )}
+      </div>
     )
   }
 
@@ -218,6 +394,7 @@ export function LibrarySetup() {
   const submit = () => {
     setSubmitting(true)
     setError(null)
+    setDockDismissed(false)
     startLibrarySetup({
       music_root: musicRoot,
       rekordbox_xml: xmlPath.trim() ? xmlPath : null,
@@ -265,13 +442,11 @@ export function LibrarySetup() {
             type="button"
             aria-label="Close library setup"
             title={
-              importingTracks
-                ? 'Wait for the catalog pass to finish'
-                : running
-                  ? 'Continue import in the background'
-                  : 'Close'
+              running
+                ? 'Continue import in the background'
+                : 'Close'
             }
-            disabled={submitting || importingTracks}
+            disabled={submitting}
             onClick={() => setOpen(false)}
             className="shrink-0 rounded-md p-2 text-ink-muted hover:bg-hover hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
           >
@@ -302,36 +477,33 @@ export function LibrarySetup() {
           onBrowse={() => browse('xml')}
         />
 
-        {running && <ImportProgress job={job} />}
-        {job.state === 'done' && job.message && (
-          <p className="text-xs text-ink-muted">{job.message}</p>
-        )}
-        {job.state === 'error' && job.message && (
-          <p className="text-xs text-danger">Import failed: {job.message}</p>
+        {(running || finished) && (
+          <ImportProgress
+            job={job}
+            onCancel={running ? cancel : undefined}
+            cancelling={cancelling}
+          />
         )}
         {error && <p className="text-xs text-danger">{error}</p>}
 
         <div className="flex items-center justify-end gap-2">
-          {canClose && (
-            <button
-              type="button"
-              onClick={() => setOpen(false)}
-              className={secondaryButtonClass}
-            >
-              {running
-                ? 'Continue in background'
-                : status.configured
-                  ? 'Close'
-                  : 'Not now'}
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => setOpen(false)}
+            disabled={submitting}
+            className={secondaryButtonClass}
+          >
+            {running ? 'Continue in background' : status.configured ? 'Close' : 'Not now'}
+          </button>
           <button
             type="submit"
             disabled={formDisabled || !musicRoot.trim()}
             className={cn(primaryButtonClass, 'flex items-center gap-1.5')}
           >
             {submitting && <LoaderCircle className="size-3.5 animate-spin" />}
-            {status.configured ? 'Re-import library' : 'Import library'}
+            {status.configured || status.database_exists
+              ? 'Re-import library'
+              : 'Import library'}
           </button>
         </div>
       </form>

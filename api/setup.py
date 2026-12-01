@@ -52,24 +52,51 @@ class BrowseRequest(BaseModel):
     kind: Literal["xml", "folder"]
 
 
+class ImportCancelled(Exception):
+    """Raised from progress callbacks when the user cancels the running job."""
+
+
 @dataclass
 class ImportJob:
-    state: Literal["idle", "running", "done", "error"] = "idle"
+    state: Literal["idle", "running", "done", "error", "cancelled"] = "idle"
     #: ``tracks`` writes metadata; ``analysis`` runs the audio passes.
     phase: Literal["tracks", "analysis"] | None = None
     done: int = 0
     total: int = 0
     message: str | None = None
+    #: ISO timestamps so the UI can show elapsed time without its own clock drift.
+    started_at: str | None = None
+    phase_started_at: str | None = None
 
 
 _job = ImportJob()
 _job_lock = threading.Lock()
+_cancel = threading.Event()
+
+
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
 
 
 def _update_job(**values: Any) -> None:
     with _job_lock:
         for name, value in values.items():
             setattr(_job, name, value)
+
+
+def _check_cancel() -> None:
+    if _cancel.is_set():
+        raise ImportCancelled()
+
+
+def _on_progress(done: int, total: int) -> None:
+    _check_cancel()
+    _update_job(done=done, total=total)
+
+
+def _begin_phase(phase: Literal["tracks", "analysis"]) -> None:
+    _check_cancel()
+    _update_job(phase=phase, done=0, total=0, phase_started_at=_now_iso())
 
 
 def _status() -> dict[str, Any]:
@@ -168,42 +195,55 @@ def _validate_folder(raw: str) -> Path:
     return path.resolve()
 
 
-def _run_xml_import(xml_path: Path) -> None:
-    def on_progress(done: int, total: int) -> None:
-        _update_job(done=done, total=total)
+def _finish_cancelled(tracks_message: str) -> None:
+    _update_job(
+        state="cancelled",
+        phase=None,
+        message=(
+            f"{tracks_message} Analysis was cancelled — you can resume later "
+            "from Library setup."
+        ),
+    )
 
+
+def _run_xml_import(xml_path: Path) -> None:
+    tracks = 0
     try:
         if str(_AUDIO_EXTRACTION_DIR) not in sys.path:
             sys.path.insert(0, str(_AUDIO_EXTRACTION_DIR))
         from ingest_rekordbox import ingest_library
 
-        stats = ingest_library(xml_path, DB_PATH, skip_audio=True, on_progress=on_progress)
+        _begin_phase("tracks")
+        stats = ingest_library(
+            xml_path, DB_PATH, skip_audio=True, on_progress=_on_progress
+        )
         update_settings(imported_at=datetime.now(timezone.utc).isoformat())
         tracks = stats["unchanged"] + stats["upserted"]
 
-        _update_job(phase="analysis", done=0, total=0)
-        stats = ingest_library(xml_path, DB_PATH, on_progress=on_progress)
+        _begin_phase("analysis")
+        stats = ingest_library(xml_path, DB_PATH, on_progress=_on_progress)
         missing = stats["missing_file"]
         message = f"Imported {tracks} tracks."
         if missing:
             message += f" {missing} audio files could not be found."
         _update_job(state="done", phase=None, message=message)
+    except ImportCancelled:
+        _finish_cancelled(f"Imported {tracks} tracks." if tracks else "Import stopped.")
     except Exception as error:
         logger.exception("Library import failed")
-        _update_job(state="error", message=str(error) or type(error).__name__)
+        _update_job(state="error", phase=None, message=str(error) or type(error).__name__)
 
 
 def _run_folder_import(music_root: Path) -> None:
-    def on_progress(done: int, total: int) -> None:
-        _update_job(done=done, total=total)
-
+    tracks = 0
     try:
         if str(_AUDIO_EXTRACTION_DIR) not in sys.path:
             sys.path.insert(0, str(_AUDIO_EXTRACTION_DIR))
         from ingest_folder import ingest_from_folder
 
+        _begin_phase("tracks")
         stats = ingest_from_folder(
-            music_root, DB_PATH, skip_audio=True, on_progress=on_progress
+            music_root, DB_PATH, skip_audio=True, on_progress=_on_progress
         )
         update_settings(imported_at=datetime.now(timezone.utc).isoformat())
         tracks = stats["upserted"]
@@ -218,16 +258,27 @@ def _run_folder_import(music_root: Path) -> None:
             )
             return
 
-        _update_job(phase="analysis", done=0, total=0)
-        stats = ingest_from_folder(music_root, DB_PATH, on_progress=on_progress)
+        _begin_phase("analysis")
+        stats = ingest_from_folder(
+            music_root,
+            DB_PATH,
+            analyze_only=True,
+            on_progress=_on_progress,
+        )
         message = f"Imported {tracks} tracks from the music folder."
         missing = stats.get("missing_file", 0)
         if missing:
             message += f" {missing} audio files could not be analyzed."
         _update_job(state="done", phase=None, message=message)
+    except ImportCancelled:
+        _finish_cancelled(
+            f"Imported {tracks} tracks from the music folder."
+            if tracks
+            else "Import stopped."
+        )
     except Exception as error:
         logger.exception("Folder library import failed")
-        _update_job(state="error", message=str(error) or type(error).__name__)
+        _update_job(state="error", phase=None, message=str(error) or type(error).__name__)
 
 
 @router.get("")
@@ -243,7 +294,16 @@ def start_setup(request: SetupRequest) -> dict[str, Any]:
     with _job_lock:
         if _job.state == "running":
             raise HTTPException(status_code=409, detail="A library import is already running.")
-        for name, value in asdict(ImportJob(state="running", phase="tracks")).items():
+        _cancel.clear()
+        started = _now_iso()
+        for name, value in asdict(
+            ImportJob(
+                state="running",
+                phase="tracks",
+                started_at=started,
+                phase_started_at=started,
+            )
+        ).items():
             setattr(_job, name, value)
     update_settings(
         rekordbox_xml=str(xml_path) if xml_path is not None else None,
@@ -259,6 +319,20 @@ def start_setup(request: SetupRequest) -> dict[str, Any]:
     threading.Thread(
         target=target, args=args, name="library-import", daemon=True
     ).start()
+    return _status()
+
+
+@router.post("/cancel")
+def cancel_setup() -> dict[str, Any]:
+    """Ask the running import to stop after the current track.
+
+    Tracks already written stay in the library. Analysis that has not finished
+    can be resumed by running Library setup again.
+    """
+    with _job_lock:
+        if _job.state != "running":
+            raise HTTPException(status_code=409, detail="No library import is running.")
+    _cancel.set()
     return _status()
 
 

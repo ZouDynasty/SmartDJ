@@ -125,13 +125,17 @@ def ingest_from_folder(
     db_path: Path,
     *,
     skip_audio: bool = False,
+    analyze_only: bool = False,
     on_progress: Callable[[int, int], None] | None = None,
 ) -> dict[str, int]:
-    """Scan ``music_root`` into SQLite. With ``skip_audio``, only tags are written."""
+    """Scan ``music_root`` into SQLite.
+
+    ``skip_audio`` writes tags only. ``analyze_only`` skips the folder scan and
+    fills missing BPM / key / genre / energy for rows already in the database.
+    """
     root = music_root.expanduser().resolve()
-    files = find_audio_files(root)
     stats = {
-        "files": len(files),
+        "files": 0,
         "upserted": 0,
         "unchanged": 0,
         "analyzed": 0,
@@ -142,10 +146,18 @@ def ingest_from_folder(
         "missing_file": 0,
         "skipped_unsupported": 0,
     }
-    if not files:
-        return stats
 
     with connect_db(db_path) as connection:
+        if analyze_only:
+            analysis = _analyze_missing(connection, on_progress)
+            stats.update(analysis)
+            return stats
+
+        files = find_audio_files(root)
+        stats["files"] = len(files)
+        if not files:
+            return stats
+
         total = len(files)
         for index, path in enumerate(files, start=1):
             if on_progress is not None:

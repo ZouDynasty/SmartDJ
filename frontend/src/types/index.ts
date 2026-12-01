@@ -135,12 +135,16 @@ export interface AuthStatus {
 }
 
 export interface LibraryImportJob {
-  state: 'idle' | 'running' | 'done' | 'error'
-  /** `tracks` writes Rekordbox metadata; `analysis` computes energy and fills gaps. */
+  state: 'idle' | 'running' | 'done' | 'error' | 'cancelled'
+  /** `tracks` writes metadata; `analysis` computes energy and fills gaps. */
   phase: 'tracks' | 'analysis' | null
   done: number
   total: number
   message: string | null
+  /** ISO time when the current import started. */
+  started_at: string | null
+  /** ISO time when the current phase started (for elapsed / ETA). */
+  phase_started_at: string | null
 }
 
 /** This machine's library setup: music folder (required) and optional Rekordbox XML. */

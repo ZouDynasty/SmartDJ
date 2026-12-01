@@ -171,6 +171,11 @@ export function markLibrarySetupSeen(): Promise<LibrarySetupStatus> {
   return apiFetch<LibrarySetupStatus>('/setup/seen', { method: 'POST' })
 }
 
+/** Stops a running import after the current track; already-imported rows are kept. */
+export function cancelLibrarySetup(): Promise<LibrarySetupStatus> {
+  return apiFetch<LibrarySetupStatus>('/setup/cancel', { method: 'POST' })
+}
+
 /**
  * Opens the native macOS picker through the local API. Resolves to null when
  * the user cancels. On non-macOS hosts the API returns 501 — prefer pasting
