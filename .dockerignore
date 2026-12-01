@@ -1,0 +1,63 @@
+# Git / editors / OS
+.git
+.gitignore
+.DS_Store
+.idea
+.vscode
+*.swp
+*.swo
+
+# Local Python env and caches
+.venv
+venv
+env
+**/__pycache__
+**/*.py[cod]
+**/*.egg-info
+.pytest_cache
+.mypy_cache
+.ruff_cache
+.ipynb_checkpoints
+
+# Frontend (API image only)
+frontend
+node_modules
+
+# Secrets — pass at runtime with -e / platform env vars
+.env
+.env.*
+!.env.example
+
+# Heavy / local-only analysis tooling
+models
+audio_extraction
+.pre-supabase-backup
+LABELING.md
+
+# Library DB and audio are mounted at run time, not baked into the image
+data
+*.sqlite
+*.sqlite-*
+*.db
+*.bak
+*.bak-*
+demo-audio
+
+# Audio and Rekordbox exports
+*.mp3
+*.m4a
+*.mp4
+*.wav
+*.aif
+*.aiff
+*.flac
+*.ogg
+*.opus
+*.aac
+*.xml
+
+# Docs / misc not needed to serve
+README.md
+run.sh
+*.log
+**/Thumbs.db

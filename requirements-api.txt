@@ -1,0 +1,10 @@
+# Runtime deps for serving the SmartDJ API in Docker.
+# Full analysis / ingest stays in requirements.txt (local only).
+
+fastapi>=0.115.0
+uvicorn[standard]>=0.30.0
+mutagen>=1.47.0
+certifi>=2024.0.0
+PyJWT[crypto]>=2.10.0
+itsdangerous>=2.1.0
+python-dotenv>=1.0.0
