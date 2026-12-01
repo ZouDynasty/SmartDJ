@@ -1,9 +1,9 @@
-"""First-run library setup: pick the Rekordbox XML and the music folder, then import.
+"""First-run library setup: pick a music folder (and optionally a Rekordbox XML).
 
-The import runs ``ingest_rekordbox.ingest_library`` on a background thread in
-two passes. The first skips audio analysis so the catalog appears within
-seconds; the second fills in energy and any missing BPM / key / genre, which
-can take a long time on a fresh library.
+The import runs on a background thread in two passes. The first writes track
+rows so the catalog appears quickly; the second analyzes audio for energy and
+any missing BPM / key / genre. With a Rekordbox XML, metadata comes from the
+export; without one, the music folder is scanned and missing fields are imputed.
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from api import auth
 from api.library import DB_PATH
@@ -36,8 +36,9 @@ router = APIRouter(
 
 
 class SetupRequest(BaseModel):
-    rekordbox_xml: str
     music_root: str
+    #: Optional. When omitted, the music folder is scanned and tags/analysis fill gaps.
+    rekordbox_xml: str | None = Field(default=None)
 
 
 class BrowseRequest(BaseModel):
@@ -47,7 +48,7 @@ class BrowseRequest(BaseModel):
 @dataclass
 class ImportJob:
     state: Literal["idle", "running", "done", "error"] = "idle"
-    #: ``tracks`` writes Rekordbox metadata; ``analysis`` runs the audio passes.
+    #: ``tracks`` writes metadata; ``analysis`` runs the audio passes.
     phase: Literal["tracks", "analysis"] | None = None
     done: int = 0
     total: int = 0
@@ -71,14 +72,14 @@ def _status() -> dict[str, Any]:
         job = asdict(_job)
     return {
         "configured": bool(
-            settings.get("rekordbox_xml")
-            and settings.get("music_root")
+            settings.get("music_root")
             and settings.get("imported_at")
             and database_exists
         ),
         "database_exists": database_exists,
         # Once true, the setup dialog no longer opens by itself on page load.
         "seen": bool(settings.get("setup_seen")),
+        "browse_available": sys.platform == "darwin",
         "rekordbox_xml": settings.get("rekordbox_xml"),
         "music_root": settings.get("music_root"),
         "imported_at": settings.get("imported_at"),
@@ -90,9 +91,11 @@ def _clean_path(raw: str) -> Path:
     return Path(raw.strip().strip("\"'")).expanduser()
 
 
-def _validate_xml(raw: str) -> Path:
+def _optional_xml(raw: str | None) -> Path | None:
+    if raw is None or not raw.strip():
+        return None
     path = _clean_path(raw)
-    if not raw.strip() or not path.is_file():
+    if not path.is_file():
         raise HTTPException(status_code=400, detail=f"Rekordbox XML not found: {path}")
     with path.open("rb") as handle:
         head = handle.read(4096)
@@ -114,7 +117,7 @@ def _validate_folder(raw: str) -> Path:
     return path.resolve()
 
 
-def _run_import(xml_path: Path) -> None:
+def _run_xml_import(xml_path: Path) -> None:
     def on_progress(done: int, total: int) -> None:
         _update_job(done=done, total=total)
 
@@ -139,6 +142,43 @@ def _run_import(xml_path: Path) -> None:
         _update_job(state="error", message=str(error) or type(error).__name__)
 
 
+def _run_folder_import(music_root: Path) -> None:
+    def on_progress(done: int, total: int) -> None:
+        _update_job(done=done, total=total)
+
+    try:
+        if str(_AUDIO_EXTRACTION_DIR) not in sys.path:
+            sys.path.insert(0, str(_AUDIO_EXTRACTION_DIR))
+        from ingest_folder import ingest_from_folder
+
+        stats = ingest_from_folder(
+            music_root, DB_PATH, skip_audio=True, on_progress=on_progress
+        )
+        update_settings(imported_at=datetime.now(timezone.utc).isoformat())
+        tracks = stats["upserted"]
+        if tracks == 0:
+            _update_job(
+                state="error",
+                phase=None,
+                message=(
+                    f"No supported audio files found in {music_root}. "
+                    "Looked for mp3, m4a, wav, aiff, and flac."
+                ),
+            )
+            return
+
+        _update_job(phase="analysis", done=0, total=0)
+        stats = ingest_from_folder(music_root, DB_PATH, on_progress=on_progress)
+        message = f"Imported {tracks} tracks from the music folder."
+        missing = stats.get("missing_file", 0)
+        if missing:
+            message += f" {missing} audio files could not be analyzed."
+        _update_job(state="done", phase=None, message=message)
+    except Exception as error:
+        logger.exception("Folder library import failed")
+        _update_job(state="error", message=str(error) or type(error).__name__)
+
+
 @router.get("")
 def get_setup() -> dict[str, Any]:
     return _status()
@@ -146,19 +186,27 @@ def get_setup() -> dict[str, Any]:
 
 @router.post("")
 def start_setup(request: SetupRequest) -> dict[str, Any]:
-    """Save both paths and start importing the XML into the library database."""
-    xml_path = _validate_xml(request.rekordbox_xml)
+    """Save paths and start importing. Music folder is required; XML is optional."""
     music_root = _validate_folder(request.music_root)
+    xml_path = _optional_xml(request.rekordbox_xml)
     with _job_lock:
         if _job.state == "running":
             raise HTTPException(status_code=409, detail="A library import is already running.")
         for name, value in asdict(ImportJob(state="running", phase="tracks")).items():
             setattr(_job, name, value)
     update_settings(
-        rekordbox_xml=str(xml_path), music_root=str(music_root), setup_seen=True
+        rekordbox_xml=str(xml_path) if xml_path is not None else None,
+        music_root=str(music_root),
+        setup_seen=True,
     )
+    if xml_path is not None:
+        target = _run_xml_import
+        args: tuple[Any, ...] = (xml_path,)
+    else:
+        target = _run_folder_import
+        args = (music_root,)
     threading.Thread(
-        target=_run_import, args=(xml_path,), name="library-import", daemon=True
+        target=target, args=args, name="library-import", daemon=True
     ).start()
     return _status()
 
@@ -185,13 +233,13 @@ _BROWSE_SCRIPTS = {
 def browse(request: BrowseRequest) -> dict[str, str | None]:
     """Open the native macOS picker on this machine. ``path`` is null on cancel.
 
-    A browser folder picker never reveals the absolute path, but the API runs
-    on the same Mac, so it can ask Finder's dialog instead.
+    A browser folder picker never reveals the absolute path, so on macOS the
+    API asks Finder instead. Elsewhere, paste the path into the setup form.
     """
     if sys.platform != "darwin":
         raise HTTPException(
             status_code=501,
-            detail="The file picker only works on macOS. Paste the path instead.",
+            detail="Browse is only available on macOS. Paste the absolute path into the field instead.",
         )
     try:
         result = subprocess.run(

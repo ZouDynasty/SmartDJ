@@ -143,12 +143,14 @@ export interface LibraryImportJob {
   message: string | null
 }
 
-/** This machine's library setup: where the Rekordbox XML and audio files live. */
+/** This machine's library setup: music folder (required) and optional Rekordbox XML. */
 export interface LibrarySetupStatus {
   configured: boolean
   database_exists: boolean
   /** True once the setup dialog has been shown, so it stops auto-opening. */
   seen: boolean
+  /** Native Browse… via osascript — only true when the API is on macOS. */
+  browse_available: boolean
   rekordbox_xml: string | null
   music_root: string | null
   imported_at: string | null

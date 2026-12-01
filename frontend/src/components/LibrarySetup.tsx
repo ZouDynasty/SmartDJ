@@ -22,7 +22,7 @@ const primaryButtonClass =
 function phaseLabel(job: LibraryImportJob): string {
   return job.phase === 'analysis'
     ? 'Analyzing audio for energy and missing BPM, key and genre'
-    : 'Importing tracks and playlists'
+    : 'Importing tracks'
 }
 
 function ImportProgress({ job }: { job: LibraryImportJob }) {
@@ -35,7 +35,7 @@ function ImportProgress({ job }: { job: LibraryImportJob }) {
           {phaseLabel(job)}
         </span>
         <span className="font-mono">
-          {job.total > 0 ? `${job.done} / ${job.total}` : 'reading XML…'}
+          {job.total > 0 ? `${job.done} / ${job.total}` : 'scanning…'}
         </span>
       </div>
       <div className="h-1.5 overflow-hidden rounded-full bg-raised">
@@ -55,6 +55,7 @@ function PathField({
   placeholder,
   icon: Icon,
   disabled,
+  canBrowse,
   onChange,
   onBrowse,
 }: {
@@ -64,6 +65,7 @@ function PathField({
   placeholder: string
   icon: typeof FolderOpen
   disabled: boolean
+  canBrowse: boolean
   onChange: (value: string) => void
   onBrowse: () => void
 }) {
@@ -80,23 +82,25 @@ function PathField({
           disabled={disabled}
           className={inputClass}
         />
-        <button
-          type="button"
-          onClick={onBrowse}
-          disabled={disabled}
-          className={secondaryButtonClass}
-        >
-          <Icon className="size-3.5" />
-          Browse…
-        </button>
+        {canBrowse && (
+          <button
+            type="button"
+            onClick={onBrowse}
+            disabled={disabled}
+            className={secondaryButtonClass}
+          >
+            <Icon className="size-3.5" />
+            Browse…
+          </button>
+        )}
       </span>
     </label>
   )
 }
 
 /**
- * Asks for the Rekordbox XML export and the music folder the first time this
- * machine signs in, then shows the import while the API builds the library.
+ * Asks for the music folder (and optionally a Rekordbox XML) the first time
+ * this machine signs in, then shows the import while the API builds the library.
  */
 export function LibrarySetup() {
   const signedInUserId = useSetStore((state) => state.auth?.user?.id ?? null)
@@ -167,6 +171,7 @@ export function LibrarySetup() {
     !submitting &&
     !importingTracks &&
     (status?.configured || status?.database_exists || running)
+  const canBrowse = Boolean(status?.browse_available)
 
   useEffect(() => {
     if (!open || !canClose) return
@@ -193,6 +198,7 @@ export function LibrarySetup() {
   }
 
   const browse = (kind: 'xml' | 'folder') => {
+    if (!canBrowse) return
     setBrowsing(true)
     setError(null)
     browseForPath(kind)
@@ -210,7 +216,10 @@ export function LibrarySetup() {
   const submit = () => {
     setSubmitting(true)
     setError(null)
-    startLibrarySetup({ rekordbox_xml: xmlPath, music_root: musicRoot })
+    startLibrarySetup({
+      music_root: musicRoot,
+      rekordbox_xml: xmlPath.trim() ? xmlPath : null,
+    })
       .then(applyStatus)
       .catch((cause: unknown) =>
         setError(cause instanceof Error ? cause.message : 'Could not start the import.'),
@@ -219,6 +228,9 @@ export function LibrarySetup() {
   }
 
   const formDisabled = submitting || browsing || running
+  const pasteHint = canBrowse
+    ? 'Browse or paste an absolute path.'
+    : 'Paste an absolute path (Browse is only available on macOS).'
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4">
@@ -241,31 +253,35 @@ export function LibrarySetup() {
               {status.configured ? 'Library setup' : 'Set up your library'}
             </h2>
             <p className="mt-0.5 text-xs text-ink-muted">
-              SmartDJ reads your Rekordbox collection and plays the audio files
-              straight from this Mac. Both paths are saved on this computer only.
+              Point SmartDJ at the folder that holds your audio files. A
+              Rekordbox export is optional — without one, missing BPM, key,
+              genre and energy are filled in from the files themselves. Paths
+              stay on this computer only.
             </p>
           </div>
         </div>
 
         <PathField
-          label="Rekordbox XML export"
-          hint="In Rekordbox, choose File → Export Collection in xml format."
-          value={xmlPath}
-          placeholder="/Users/you/Documents/rekordbox.xml"
-          icon={FileCode2}
-          disabled={formDisabled}
-          onChange={setXmlPath}
-          onBrowse={() => browse('xml')}
-        />
-        <PathField
           label="Music folder"
-          hint="The folder that holds your audio files. Tracks whose saved location has moved are looked up here."
+          hint={`Required. ${pasteHint}`}
           value={musicRoot}
           placeholder="/Users/you/Music/DJ"
           icon={FolderOpen}
           disabled={formDisabled}
+          canBrowse={canBrowse}
           onChange={setMusicRoot}
           onBrowse={() => browse('folder')}
+        />
+        <PathField
+          label="Rekordbox XML export (optional)"
+          hint="If you have one: File → Export Collection in xml format. Leave blank to scan the music folder only."
+          value={xmlPath}
+          placeholder="/Users/you/Documents/rekordbox.xml"
+          icon={FileCode2}
+          disabled={formDisabled}
+          canBrowse={canBrowse}
+          onChange={setXmlPath}
+          onBrowse={() => browse('xml')}
         />
 
         {running && <ImportProgress job={job} />}
@@ -293,7 +309,7 @@ export function LibrarySetup() {
           )}
           <button
             type="submit"
-            disabled={formDisabled || !xmlPath.trim() || !musicRoot.trim()}
+            disabled={formDisabled || !musicRoot.trim()}
             className={cn(primaryButtonClass, 'flex items-center gap-1.5')}
           >
             {submitting && <LoaderCircle className="size-3.5 animate-spin" />}

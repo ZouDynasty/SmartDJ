@@ -1,131 +1,165 @@
 # SmartDJ
 
-Local DJ set builder. It serves your Rekordbox library from SQLite, streams the audio files from disk, and lets you search, queue, and plot a set by BPM, energy, and key.
+SmartDJ is a local DJ set builder. It indexes your music library in SQLite, streams audio from disk, and helps you assemble sets with compatible transitions based on BPM, key, energy, and genre.
+
+The app is split into a FastAPI library server, a React (Vite) studio UI, and Supabase-backed Google sign-in for accounts and saved sets. Your audio files and catalog database remain on the machine running the API.
 
 ## Features
 
-**Catalog** (bottom)
+### Track library
+- Searchable, sortable catalog: title, artist, genre, BPM, key, energy, and rating
+- Genre filters for the table and for bridge-track search
+- Resizable columns (double-click a column edge to auto-fit)
+- Compatibility ranking against a selected track, with adjustable mixing weights in **Account → Mixing preferences**
+- Add tracks by double-click, **Add**, or drag-and-drop into the set
 
-- Searchable, sortable table of your library: title, artist, genre, BPM, key, energy, rating (click the stars to change it).
-- Genre tags filter the table and limit the shortest mixing path.
-- Drag column edges to resize (double-click to fit the longest name).
-- **Show compatible** ranks tracks that mix with the selected one (same or adjacent key, BPM within 10%) with a 0–1 score. Hover a score for the breakdown. How much BPM, genre, key and energy count is set in **Account & Settings → Mixing preferences** (presets or per-factor sliders); the choice is saved in `data/settings.json` and written to the weights in `ml/config.py`.
-- Double-click a row, click **+ Set**, or drag it to add it to the set.
+### Transition check
+- Two player slots (Track A / Track B) for comparing a mix
+- Plain-language verdict (**Great match**, **Doable**, **Risky mix**) with BPM, key, and energy deltas
+- **Add bridge tracks** inserts the shortest compatible path between the two slots (honoring genre filters when set)
 
-**Players** (middle)
+### Set builder
+- Ordered set queue with drag reorder, remove, and clear
+- Save and reload sets in your Supabase account
+- Playlists for unordered collections (create, rename, load, or merge into the queue)
 
-- Two slots that just hold tracks. Drop a track on either one.
-- Click a track to select it, then press **Backspace** (or click its **×**) to remove it. The other slot stays where it is.
-- Shows the BPM, key, and energy change from the left track to the right one.
-- A verdict between the two players (**Great match**, **Doable**, **Risky mix**) says in plain words whether the transition works, with the reason and the BPM, key and energy change underneath.
-- **Shortest mixing path** adds the tracks that bridge the two to the set, staying within any selected genres.
+### Set flow
+- Trajectory chart for BPM, energy, and key across the set
+- View filters, zoom, and hover linking between the chart and queue cards
 
-**Set queue** (right)
+### Playback
+- Streaming player with seek, volume, shuffle, and skip
+- macOS media keys and Now Playing support when available
 
-- Drag tracks in from the library, where you drop them sets their position. Drag cards to reorder, **×** to remove, **Clear** to empty.
-- Name and **Save** a set (same name overwrites). **Saved** loads or deletes sets, stored in your Supabase account.
-- **Saved → Playlists** keeps named track collections (no order, no duplicates) in your Supabase account. Create one empty or **From queue**, drag library tracks onto a playlist to add them, expand it to remove tracks, rename it, and load it into the queue (replace, or add to the end).
+## Requirements
 
-**Set trajectory** (top)
+- Python 3.11+ (3.12 recommended)
+- Node.js 20+
+- A Supabase project with Google OAuth enabled
+- A local music folder (Rekordbox XML export optional)
 
-- Graphs BPM, energy, and key across the set. Switch views, zoom 1×–8×, and hover to highlight the matching queue card.
+## Quick start
 
-**Player** (bottom bar)
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+cd frontend && npm install && cd ..
+cp .env.example .env
+cp frontend/.env.example frontend/.env.local
+```
 
-- Streams the original file with seek and volume.
-- Shuffle keeps playing random tracks from whatever the library filters show.
-- Skip plays the next random track while shuffling, otherwise the next row in the library. Back restarts the song, or from the start goes to the last one played.
-- Mac media keys (F7 back, F8 play/pause, F9 skip) control playback, and the song shows in the system Now Playing widget.
-
-**Account**
-
-- Google sign-in. The **Account** menu has Light/Dark, **Library setup**, and **Log out**.
-- Panel sizes, column widths, and theme are remembered.
-
-## Run
+Fill in the environment files (see [Configuration](#configuration)), then start both services:
 
 ```bash
 ./run.sh
 ```
 
-That starts both halves — the FastAPI library server on port 8000 and the Vite frontend on port 5173 — and leaves them running in the one terminal. Ctrl-C stops both. Open [http://localhost:5173/](http://localhost:5173/).
+Open [http://localhost:5173/](http://localhost:5173/).
 
-Before starting, the script checks that `.venv` and `frontend/node_modules` exist and that both ports are free, so a leftover server fails fast with a clear message instead of half-starting. It also exits if either server dies, rather than leaving a loading frontend in front of a dead API.
+`./run.sh` starts the API on port `8000` and the Vite app on port `5173`, verifies that `.venv` and `frontend/node_modules` exist, and stops both processes on Ctrl-C.
 
-To run them separately — handy when restarting just one:
+To run the services separately:
 
 ```bash
-# API (from the project root)
+# API — must be started from the project root
 .venv/bin/python -m uvicorn api.main:app --reload --port 8000
 
-# Frontend (second terminal)
+# Frontend
 cd frontend && npm run dev
 ```
 
-Start the API from the project root. It imports `api.main`, so any other working directory fails with `ModuleNotFoundError: No module named 'api'`.
+By default the UI calls `http://localhost:8000/api`, and the API allows CORS from `http://localhost:5173` and `http://127.0.0.1:5173`. The library database defaults to `data/library.sqlite` (override with `SMARTDJ_DB`).
 
-The frontend talks to `http://localhost:8000/api`. Both ports are hardcoded on both sides — the API only allows CORS from `localhost:5173` — so changing one means editing `api/main.py` and `frontend/src/lib/api.ts` together. The API reads `data/library.sqlite` by default (override with `SMARTDJ_DB`).
+## Configuration
 
-## First-time setup
+### API (`.env`)
+
+| Variable | Purpose |
+| --- | --- |
+| `SUPABASE_URL` | Supabase project URL used to verify access tokens |
+| `MEDIA_TOKEN_SECRET` | Secret for signed audio and artwork URLs |
+
+Generate a media secret with:
 
 ```bash
-python3 -m venv .venv
-.venv/bin/pip install -r requirements.txt
-cd frontend && npm install
+python3 -c "import secrets; print(secrets.token_urlsafe(32))"
 ```
 
-### Sign-in and saved sets (Supabase)
+### Frontend (`frontend/.env.local`)
 
-Accounts and saved sets live in a Supabase project. The library and audio stay local: the browser signs in with Supabase, and the API verifies the Supabase access token on every request.
+| Variable | Purpose |
+| --- | --- |
+| `VITE_SUPABASE_URL` | Same Supabase project URL |
+| `VITE_SUPABASE_ANON_KEY` | Supabase **anon** / publishable key (never the service-role key) |
 
-1. Create a Supabase project. In the SQL Editor, create `public.saved_sets` (`id uuid`, `user_id uuid` referencing `auth.users`, `name text`, `track_ids integer[]`, `saved_at timestamptz`) with row-level security policies that allow each user to select, insert, update, and delete only rows where `auth.uid() = user_id`.
-   For playlists, also run `supabase/playlists.sql` in the SQL Editor. It creates `public.playlists` with the same row-level security.
-2. In the [Google Cloud console](https://console.cloud.google.com/apis/credentials), create an **OAuth client ID** of type **Web application**. Add `http://localhost:5173` under **Authorized JavaScript origins** and the callback URL shown in Supabase under **Authentication → Sign In / Providers → Google** under **Authorized redirect URIs**.
-3. In that Supabase Google provider, paste the client ID and secret and enable it. Under **Authentication → URL Configuration**, set the Site URL to `http://localhost:5173` and add `http://localhost:5173/**` to the redirect URLs.
-4. `cp .env.example .env` and set `SUPABASE_URL` and `MEDIA_TOKEN_SECRET`.
-5. `cp frontend/.env.example frontend/.env.local` and set the project URL and the **anon** / **publishable** key. Never the service-role key: everything in the frontend is public.
-6. Restart both servers.
+### Supabase and Google OAuth
 
-Supabase keeps the session in the browser, so you stay signed in across restarts. Sets saved in the browser before the switch to Supabase are copied into your account the first time you sign in.
+1. Create a Supabase project.
+2. In the SQL Editor, create `public.saved_sets` (`id uuid`, `user_id uuid` referencing `auth.users`, `name text`, `track_ids integer[]`, `saved_at timestamptz`) with row-level security so users can only access their own rows. Run `supabase/playlists.sql` for `public.playlists`.
+3. In [Google Cloud Console](https://console.cloud.google.com/apis/credentials), create a **Web application** OAuth client. Add `http://localhost:5173` as an authorized JavaScript origin, and add the Supabase Google callback URL under authorized redirect URIs.
+4. Enable the Google provider in Supabase (**Authentication → Providers**) with that client ID and secret.
+5. Under **Authentication → URL Configuration**, set the Site URL to `http://localhost:5173` and allow `http://localhost:5173/**` as a redirect URL.
+6. Restart the API and frontend after updating environment variables.
 
-### Library setup
+Sessions persist in the browser. Sets saved locally before Supabase was introduced are imported into the account on first sign-in.
 
-The first time you sign in on a machine, SmartDJ asks for two paths:
+## Library setup
 
-- **Rekordbox XML export.** In Rekordbox, choose **File → Export Collection in xml format**.
-- **Music folder.** The folder that holds your audio files. If a track's saved location no longer exists (another drive, another Mac), the API looks for it here, first at the same relative location and then by filename anywhere inside the folder.
+On first sign-in, SmartDJ prompts for library paths. Paths are stored in `data/settings.json` on this machine only (gitignored).
 
-**Browse…** opens the native macOS picker through the API. A browser picker can't reveal a full path, so on other systems paste the path instead. Both paths are saved to `data/settings.json` on this machine (gitignored).
+| Field | Required | Description |
+| --- | --- | --- |
+| **Music folder** | Yes | Root folder of your audio files. Used for playback and for resolving moved files. |
+| **Rekordbox XML** | No | Optional export from Rekordbox (**File → Export Collection in xml format**). When omitted, SmartDJ scans the music folder and imputes missing BPM, key, genre, and energy from the audio. |
 
-The import then runs in the background in two passes. The first writes tracks and playlists, so the catalog appears within seconds. The second analyzes audio for energy and fills in any missing BPM, key, or genre. On a new library that can take a long time; the progress card in the corner shows how far it has got. Reopen setup any time from **Account → Library setup** to change a path or re-import after exporting again. Re-imports are incremental, like the command below.
+On macOS, **Browse…** opens a native Finder dialog through the API. On other platforms, paste an absolute path into the field.
 
-## Refresh the library
+Import runs in two background passes:
 
-Re-export from Rekordbox and ingest again. The second (and later) run is incremental: unchanged tracks keep their stored energy / BPM / key / genre, playlists and Rekordbox fields are updated in place, and audio analysis runs only for new files or files that changed on disk.
+1. Write track metadata so the catalog appears quickly.
+2. Analyze audio for energy and any missing BPM, key, or genre.
+
+Progress is shown in the UI. Reopen setup any time from **Account → Library setup**. Re-imports are incremental.
+
+## Library maintenance (CLI)
+
+With a Rekordbox export:
 
 ```bash
 .venv/bin/python audio_extraction/ingest_rekordbox.py /path/to/rekordbox.xml
 ```
 
-- `--dry-run` — show how many tracks would be skipped / updated / analyzed
-- `--skip-audio` — write XML metadata only (no energy or Essentia)
-- `--force-audio` — re-analyze every track even if it is already stored
+| Flag | Effect |
+| --- | --- |
+| `--dry-run` | Preview skip / update / analyze counts |
+| `--skip-audio` | Write XML metadata only |
+| `--force-audio` | Re-analyze every track |
 
-Optional follow-ups:
+Folder-only ingest and analysis:
 
 ```bash
-# Point rows at converted siblings (FLAC → MP3 in the same folder)
-.venv/bin/python audio_extraction/relink_audio.py --apply
+# Scan a music folder (tags + stable track IDs; analysis unless --skip-audio)
+.venv/bin/python audio_extraction/ingest_folder.py /path/to/music
 
-# Folder-scan fallback if you are not using Rekordbox
-.venv/bin/python audio_extraction/extract_tags.py /path/to/music
-
-# Fill missing BPM / key / genre
+# Fill missing BPM / key / genre / energy for rows already in the database
 .venv/bin/python audio_extraction/detect_missing.py --apply
+
+# Relink converted siblings (e.g. FLAC → MP3)
+.venv/bin/python audio_extraction/relink_audio.py --apply
 
 # Rebuild energy scores
 .venv/bin/python audio_extraction/recompute_energy.py
+```
 
-# Rate mix transitions 0–3 (see LABELING.md)
-.venv/bin/python ml/labeling.py
+For mix-transition labeling, see `LABELING.md`.
+
+## Project layout
+
+```
+api/                 FastAPI library, auth, setup, and streaming
+audio_extraction/    Ingest, tagging, and audio analysis
+frontend/            Vite + React studio UI
+ml/                  Compatibility ranking and mix-path logic
+supabase/            SQL helpers for playlists and related schema
+data/                Local SQLite library and settings (gitignored)
 ```

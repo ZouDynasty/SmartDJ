@@ -137,15 +137,18 @@ export function getLibrarySetup(signal?: AbortSignal): Promise<LibrarySetupStatu
   return apiFetch<LibrarySetupStatus>('/setup', { signal })
 }
 
-/** Saves both paths and starts importing the XML in the background. */
+/** Saves the music folder (and optional Rekordbox XML) and starts importing. */
 export function startLibrarySetup(paths: {
-  rekordbox_xml: string
   music_root: string
+  rekordbox_xml?: string | null
 }): Promise<LibrarySetupStatus> {
   return apiFetch<LibrarySetupStatus>('/setup', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(paths),
+    body: JSON.stringify({
+      music_root: paths.music_root,
+      rekordbox_xml: paths.rekordbox_xml?.trim() || null,
+    }),
   })
 }
 
@@ -155,8 +158,9 @@ export function markLibrarySetupSeen(): Promise<LibrarySetupStatus> {
 }
 
 /**
- * Opens the native macOS picker through the local API, since a browser picker
- * never reveals absolute paths. Resolves to null when the user cancels.
+ * Opens the native macOS picker through the local API. Resolves to null when
+ * the user cancels. On non-macOS hosts the API returns 501 — prefer pasting
+ * an absolute path, and only call this when ``browse_available`` is true.
  */
 export async function browseForPath(kind: 'xml' | 'folder'): Promise<string | null> {
   const { path } = await apiFetch<{ path: string | null }>('/setup/browse', {
