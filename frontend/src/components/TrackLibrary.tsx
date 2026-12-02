@@ -628,16 +628,6 @@ export function TrackLibrary() {
             )}
           </div>
         </div>
-        {showRanking && compatibleSeed && (
-          <p className="flex items-center gap-2 border-t border-line bg-accent/10 px-4 py-1.5 text-xs text-ink">
-            <Link2 aria-hidden className="size-3.5 shrink-0 text-accent-ink" />
-            <span className="min-w-0 truncate">
-              Tracks that mix with{' '}
-              <strong className="font-semibold">{trackTitle(compatibleSeed)}</strong>
-              , best matches first. The icon in each row says how smooth the switch would be.
-            </span>
-          </p>
-        )}
       </header>
 
       <div className="mx-4 mb-4 flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-line bg-panel">
